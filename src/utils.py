@@ -1,5 +1,5 @@
 from datetime import datetime
-from paths import RUNS_DIR
+from paths import get_runs_dir
 
 def to_float(value):
     """
@@ -24,13 +24,14 @@ def to_float(value):
             value = value.item()
     return float(value)
 
-def create_run_directory(gaia_id, output_dir=None):
+def create_run_directory(gaia_id, output_dir=None, config=None):
     """
     Create output directory for this run.
 
     Args:
         gaia_id: Gaia DR2 source_id
         output_dir: Optional pre-created output directory path
+        config: Configuration dictionary, which may set runs_dir
 
     Returns:
         Absolute path to run directory
@@ -41,7 +42,7 @@ def create_run_directory(gaia_id, output_dir=None):
         return output_dir
 
     date_str = datetime.now().strftime("%Y%m%d")
-    run_dir = RUNS_DIR / f"{gaia_id}_{date_str}"
+    run_dir = get_runs_dir(config) / f"{gaia_id}_{date_str}"
 
     # Create directory (overwrite if exists)
     run_dir.mkdir(parents=True, exist_ok=True)

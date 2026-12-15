@@ -24,6 +24,12 @@
 pip install astropy astroquery numpy pandas matplotlib scikit-learn joblib paramiko scipy
 ```
 
+To run the tests, which need no network or server access:
+
+```bash
+python -m unittest discover tests
+```
+
 ## Directory Structure
 
 ```
@@ -84,7 +90,7 @@ python src/predict_target_precision.py --target 1234567890 --optimize
 # With all outputs
 python src/predict_target_precision.py --target 1234567890 --optimize --save --viz --map
 
-# Centered prediction (non-optimized)
+# Centered prediction (non-optimized), using the same comparison star selection as the optimizer
 python src/predict_target_precision.py --target 1234567890 --centered
 ```
 
@@ -131,7 +137,7 @@ Sp0000-0533  00003477-0533070 2443091236074493824  0.1449558  -5.5520516 ...
 
 ```json
 {
-  "download_BPM_from_server": true,
+  "use_latest_BPM": true,
   "reference_image": "spirit.fits",
   "detector": {
     "bad_pixel_map_path": "1_BadPixelMap.fits",
@@ -182,9 +188,9 @@ If credentials are not provided, the tool will use the most recent BPM from the 
 ```
 Command-line --download-bpm specified?
 ├─ Yes → Use command-line value
-└─ No → Use config['download_BPM_from_server']
+└─ No → Use config['use_latest_BPM']
 
-download_BPM_from_server == True?
+use_latest_BPM == True?
 ├─ Yes → Credentials available?
 │   ├─ Yes → Download attempt
 │   │   ├─ Success → Use downloaded BPM ✓
@@ -286,7 +292,7 @@ Consolidated results for all targets with columns:
 - `optimal_x`, `optimal_y` - Optimal detector position (pixels)
 - `detector_center_ra`, `detector_center_dec` - Detector center coordinates (degrees)
 - `target_offset_x`, `target_offset_y` - Offset from detector center (pixels)
-- `target_offset_ra_arcsec`, `target_offset_dec_arcsec` - Offset from center (arcseconds)
+- `target_offset_ra_arcsec`, `target_offset_dec_arcsec` - Offset of the target from the detector center, east and north (arcseconds on the sky, not a difference in RA coordinate)
 - `precision` - Predicted photometric precision
 - `n_comparison_stars` - Number of usable comparison stars
 - `combined_mag` - Combined magnitude of comparison stars
@@ -368,7 +374,7 @@ Use --force-config to override (not recommended).
 ### Bad Pixel Map Consistency
 
 When resuming, the code **always uses the original bad pixel map** from the initial run, even if:
-- `download_BPM_from_server: true` in config
+- `use_latest_BPM: true` in config
 - A newer BPM is available on the server
 - You're resuming days later
 
@@ -378,7 +384,7 @@ This ensures all targets in a batch use identical bad pixel maps for consistency
 
 ### Automatic Download from Server
 
-When `download_BPM_from_server: true` in config:
+When `use_latest_BPM: true` in config:
 
 1. Connects to server via SSH using stored keys
 2. Searches for latest bad pixel map:
@@ -395,7 +401,7 @@ When `download_BPM_from_server: true` in config:
 
 ### Manual Bad Pixel Map
 
-When `download_BPM_from_server: false`:
+When `use_latest_BPM: false`:
 - Uses file specified in `detector.bad_pixel_map_path`
 - File should be in `BPMs/` directory
 - FITS format: 0 = good pixel, 1 = bad pixel
@@ -423,6 +429,12 @@ When `download_BPM_from_server: false`:
 4. **Selection**: Chooses position with:
    - Best (minimum) predicted precision
    - If tied: maximum distance to nearest hazard (bad pixels or edges)
+
+### Pointing
+
+To put the target on the optimal pixel, point the detector center at `detector_center_ra`, `detector_center_dec`. This works at any declination. The calculation assumes the detector keeps the same angle to north, wherever the telescope points, as in the reference image.
+
+`target_offset_ra_arcsec` is an angle on the sky. The difference in RA coordinate is larger by about 1/cos(Dec), and that approximation fails close to the poles, so use the detector center there. Within about a detector's width of a pole, some detector positions cannot be reached at all and are skipped.
 
 ### Precision Prediction
 
@@ -452,7 +464,7 @@ Model file: `configs/precision_prediction_model.joblib`
 **SSH connection fails for BPM download**
 - Verify SSH key authentication is set up for the server
 - Check `credentials.py` has correct hostname and username
-- Set `download_BPM_from_server: false` and use local bad pixel map
+- Set `use_latest_BPM: false` and use local bad pixel map
 
 **"Object of type PosixPath is not JSON serializable"**
 - Path objects need converting to strings before JSON serialization

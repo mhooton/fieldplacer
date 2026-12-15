@@ -69,9 +69,6 @@ def effective_mg(mag_array, target_index):
     m_artificial = -2.5 * np.log10(artificial_flux)
 
     # Calculate effective differential magnitude
-    print(m_target)
-    print(comp_mags)
-    print(m_artificial)
     m_diff = 2.5 * np.log10(10 ** (0.4 * m_target) + 10 ** (0.4 * m_artificial))
 
     return m_diff

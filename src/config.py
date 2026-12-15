@@ -1,6 +1,7 @@
 import numpy as np
 import json
 from astropy.io import fits
+from astropy.wcs import WCS
 from pathlib import Path
 from paths import CONFIG_DIR, BPM_DIR, REF_IMAGE_DIR
 
@@ -50,6 +51,9 @@ def load_detector_from_fits(fits_path):
     """
     Extract detector and WCS parameters from a plate-solved FITS image.
 
+    The orientation and scale can be given as a CD matrix or as a PC matrix with
+    CDELT; both are returned as a single matrix in degrees per pixel.
+
     Args:
         fits_path: Path to plate-solved FITS file
 
@@ -64,17 +68,17 @@ def load_detector_from_fits(fits_path):
     width_pixels = header['NAXIS1']
     height_pixels = header['NAXIS2']
 
-    # Extract WCS parameters
-    pc1_1 = header['PC1_1']
-    pc1_2 = header['PC1_2']
-    pc2_1 = header['PC2_1']
-    pc2_2 = header['PC2_2']
-    cdelt1 = header.get('CDELT1', 1.0)
-    cdelt2 = header.get('CDELT2', 1.0)
+    # Extract WCS parameters. Without this check, a header with no WCS would be
+    # read as having a scale of one degree per pixel.
+    wcs = WCS(header, naxis=2)
+    if not wcs.has_celestial or not any(key in header for key in ('CD1_1', 'PC1_1', 'CDELT1')):
+        raise ValueError(f"Reference image {fits_path} has no celestial WCS. It must be plate-solved.")
+
+    # pixel_scale_matrix combines CDELT with the PC matrix, or is the CD matrix
+    (pc1_1, pc1_2), (pc2_1, pc2_2) = wcs.pixel_scale_matrix.tolist()
 
     # Calculate pixel scale in arcsec/pixel
-    # Use the PC matrix magnitude and CDELT
-    pixel_scale_deg = np.sqrt(pc1_1 ** 2 + pc1_2 ** 2) * abs(cdelt1)
+    pixel_scale_deg = np.sqrt(pc1_1 ** 2 + pc1_2 ** 2)
     pixel_scale_arcsec = pixel_scale_deg * 3600.0
 
     # Calculate field of view in arcminutes

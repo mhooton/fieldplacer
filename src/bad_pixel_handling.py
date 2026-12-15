@@ -198,6 +198,8 @@ def load_bad_pixel_map(config):
             if config_path.exists():
                 bpm_path = config_path
                 logger.info(f"Using BPM from config: {bpm_path}")
+            else:
+                logger.warning(f"BPM named in config not found: {config_path}")
 
     # Priority 3 & 4: Find local BPM if needed
     if bpm_path is None:

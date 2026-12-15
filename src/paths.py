@@ -13,7 +13,8 @@ BPM_DIR = PROJECT_ROOT / "BPMs"
 REF_IMAGE_DIR = PROJECT_ROOT / "ref_images"
 MODEL_PATH = CONFIG_DIR / "precision_prediction_model.joblib"
 
-# Resolve RUNS_DIR from config.json if present, otherwise default to PROJECT_ROOT / "runs"
+# Default RUNS_DIR: from config.json if present, otherwise PROJECT_ROOT / "runs".
+# Use get_runs_dir(config) where a config is loaded, as --config may name another file.
 _config_path = CONFIG_DIR / "config.json"
 _runs_dir_override = None
 if _config_path.exists():
@@ -25,3 +26,19 @@ if _runs_dir_override:
     RUNS_DIR = Path(_runs_dir_override)
 else:
     RUNS_DIR = PROJECT_ROOT / "runs"
+
+
+def get_runs_dir(config=None):
+    """
+    Get the output directory for runs.
+
+    Args:
+        config: Configuration dictionary (if None, uses the default config.json)
+
+    Returns:
+        Path given by config['runs_dir'], or PROJECT_ROOT / "runs" if it is not set
+    """
+    if config is None:
+        return RUNS_DIR
+    runs_dir = config.get('runs_dir')
+    return Path(runs_dir) if runs_dir else PROJECT_ROOT / "runs"

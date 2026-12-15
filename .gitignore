@@ -1,6 +1,6 @@
 /old/
 .idea/*
-src/credentials.py/
+src/credentials.py
 src/build_target_catalogue.py
 # Exclude all BPMs except one example
 BPMs/*

@@ -9,15 +9,44 @@ from astropy.coordinates import SkyCoord
 import astropy.units as u
 import logging
 
+# Must come after the astroquery import, which sets up its own logger
+logging.getLogger("astroquery").setLevel(logging.ERROR)
+
 # Get logger for this module
 logger = logging.getLogger(__name__)
 
 from comparison_star_selection import calculate_expansion_factor
-from coordinate_utils import pixel_to_sky, sky_to_pixel, create_wcs
-from gaia_queries import get_field_jmag, get_target_properties
+from coordinate_utils import pixel_to_sky, sky_to_pixel, create_wcs, sky_to_offset, offset_to_sky
+from gaia_queries import get_field_jmag
 from utils import create_run_directory
 
-def create_optimization_visualization(gaia_id, config, opt_result, output_path=None):
+# Height in pixels of the empty frame used when no sky survey image is available
+BLANK_FIELD_PIXELS = 1000
+
+
+def create_blank_field_wcs(center_ra, center_dec, height):
+    """
+    Create a north-up WCS for plotting the field without a sky survey image.
+
+    Args:
+        center_ra: Field centre RA (degrees), placed at pixel (0, 0)
+        center_dec: Field centre Dec (degrees)
+        height: Field height (degrees), spanning BLANK_FIELD_PIXELS pixels
+
+    Returns:
+        astropy.wcs.WCS object
+    """
+    scale = height / BLANK_FIELD_PIXELS
+    wcs = WCS(naxis=2)
+    wcs.wcs.crpix = [1, 1]
+    wcs.wcs.crval = [center_ra, center_dec]
+    wcs.wcs.ctype = ['RA---TAN', 'DEC--TAN']
+    wcs.wcs.cdelt = [-scale, scale]
+    wcs.wcs.cunit = ['deg', 'deg']
+    return wcs
+
+
+def create_optimization_visualization(gaia_id, config, opt_result, output_path=None, output_dir=None):
     """
     Create a PNG visualization showing the queried field with sky survey background,
     stars, and optimal detector position.
@@ -27,13 +56,14 @@ def create_optimization_visualization(gaia_id, config, opt_result, output_path=N
         config: Configuration dictionary
         opt_result: Dictionary returned from optimize_target_position()
         output_path: Path to output PNG file (if None, auto-generate)
+        output_dir: Directory for the auto-generated file (if None, creates default run dir)
     """
 
     logger.info("\n=== Creating Optimization Visualization ===")
 
     # Auto-generate output filename if not provided
     if output_path is None:
-        run_dir = create_run_directory(gaia_id, output_dir=output_path)
+        run_dir = create_run_directory(gaia_id, output_dir=output_dir, config=config)
         ref_image_base = 'noref'
         if 'reference_image' in config:
             ref_image_base = os.path.splitext(os.path.basename(config['reference_image']))[0]
@@ -42,7 +72,8 @@ def create_optimization_visualization(gaia_id, config, opt_result, output_path=N
 
     # Query expanded field for comparison stars
     expansion = calculate_expansion_factor(config)
-    jmag_data = get_field_jmag(gaia_id, config, expansion_factor=expansion)
+    jmag_data = get_field_jmag(gaia_id, config, expansion_factor=expansion,
+                               use_local_db=config.get('use_local_db', True))
 
     # Get target info from opt_result — avoids redundant Gaia query
     target_ra = opt_result['target_ra']
@@ -63,20 +94,24 @@ def create_optimization_visualization(gaia_id, config, opt_result, output_path=N
     # Calculate field size for sky survey query
     all_ra = jmag_data['ra']
     all_dec = jmag_data['dec']
-    ra_range = np.max(all_ra) - np.min(all_ra)
-    dec_range = np.max(all_dec) - np.min(all_dec)
+    # Measure the field on the sky relative to the target, which works at any declination
+    east, north = sky_to_offset(np.asarray(all_ra, dtype=float), np.asarray(all_dec, dtype=float),
+                                target_ra, target_dec)
+
+    # Show at least one detector field of view, as a sparse field may span almost nothing
+    width = max(np.ptp(east), config['field_of_view']['width_arcmin'] / 60)
+    height = max(np.ptp(north), config['field_of_view']['height_arcmin'] / 60)
 
     # Add margin
     margin_factor = 1.1
-    ra_width = ra_range * margin_factor
-    dec_height = dec_range * margin_factor
+    width *= margin_factor
+    height *= margin_factor
 
     # Center position
-    center_ra = np.mean(all_ra)
-    center_dec = np.mean(all_dec)
+    center_ra, center_dec = offset_to_sky(np.mean(east), np.mean(north), target_ra, target_dec)
 
     logger.info(f"Querying sky survey at RA={center_ra:.6f}, Dec={center_dec:.6f}")
-    logger.info(f"Field size: {ra_width * 60:.2f}' × {dec_height * 60:.2f}'")
+    logger.info(f"Field size: {width * 60:.2f}' × {height * 60:.2f}'")
 
     # Query sky survey image
     try:
@@ -84,8 +119,8 @@ def create_optimization_visualization(gaia_id, config, opt_result, output_path=N
         img_list = SkyView.get_images(
             position=center_coord,
             survey='DSS2 Red',
-            width=ra_width * u.deg,
-            height=dec_height * u.deg,
+            width=width * u.deg,
+            height=height * u.deg,
             pixels=[1000, 1000]
         )
 
@@ -102,7 +137,6 @@ def create_optimization_visualization(gaia_id, config, opt_result, output_path=N
         logger.info(f"Warning: Could not retrieve sky survey image: {e}")
         logger.info("Creating visualization without background image")
         survey_data = None
-        survey_wcs = None
 
     # Create WCS for optimal detector position
     detector_wcs = create_wcs(target_ra, target_dec, optimal_x, optimal_y, config)
@@ -113,8 +147,8 @@ def create_optimization_visualization(gaia_id, config, opt_result, output_path=N
     aperture_radius = config['aperture']['radius_pixels']
     pixel_scale_arcsec = config['detector']['pixel_scale_arcsec']
 
-    # Create figure with proportional dimensions based on RA/Dec range
-    aspect_ratio = (ra_width * np.cos(np.radians(center_dec))) / dec_height
+    # Create figure with proportional dimensions based on field size
+    aspect_ratio = width / height
     if aspect_ratio >= 1:
         fig_width = 14
         fig_height = 14 / aspect_ratio
@@ -122,33 +156,38 @@ def create_optimization_visualization(gaia_id, config, opt_result, output_path=N
         fig_height = 14
         fig_width = 14 * aspect_ratio
 
-    # Create figure with WCS projection
-    if survey_wcs is not None:
-        fig = plt.figure(figsize=(fig_width, fig_height))
-        ax = plt.subplot(projection=survey_wcs)
+    # Without a survey image, use an empty frame covering the same field
+    if survey_data is None:
+        survey_wcs = create_blank_field_wcs(center_ra, center_dec, height)
 
+    # Create figure with WCS projection
+    fig = plt.figure(figsize=(fig_width, fig_height))
+    ax = plt.subplot(projection=survey_wcs)
+
+    if survey_data is not None:
         # Plot sky survey image
         ax.imshow(survey_data, origin='lower', cmap='gray',
                   vmin=np.percentile(survey_data, 5),
                   vmax=np.percentile(survey_data, 99.5))
-
-        # Invert the Y-axis to match detector orientation (south-up)
-        ax.invert_yaxis()
-
-        # Configure RA/Dec display
-        ax.coords[0].set_format_unit(u.deg)
-        ax.coords[1].set_format_unit(u.deg)
-        ax.coords[0].set_major_formatter('d.ddd')
-        ax.coords[1].set_major_formatter('d.ddd')
-
-        # Set equal aspect for RA/Dec (accounting for declination)
-        # ax.set_aspect('equal')  # This should work with WCS projection
-
     else:
-        # Fallback without survey image
-        fig, ax = plt.subplots(figsize=(fig_width, fig_height))
         ax.set_facecolor('black')
         ax.set_aspect('equal')
+        half_height = BLANK_FIELD_PIXELS / 2
+        half_width = half_height * aspect_ratio
+        ax.set_xlim(-half_width, half_width)
+        ax.set_ylim(-half_height, half_height)
+
+    # Invert the Y-axis to match detector orientation (south-up)
+    ax.invert_yaxis()
+
+    # Configure RA/Dec display
+    ax.coords[0].set_format_unit(u.deg)
+    ax.coords[1].set_format_unit(u.deg)
+    ax.coords[0].set_major_formatter('d.ddd')
+    ax.coords[1].set_major_formatter('d.ddd')
+
+    # Set equal aspect for RA/Dec (accounting for declination)
+    # ax.set_aspect('equal')  # This should work with WCS projection
 
     # Plot all queried stars
     ax.plot(all_ra, all_dec, 'o', color='cyan', markersize=3,
@@ -238,12 +277,8 @@ def create_optimization_visualization(gaia_id, config, opt_result, output_path=N
             transform=ax.get_transform('world'))
 
     # Labels and title
-    if survey_wcs is not None:
-        ax.coords[0].set_axislabel('RA (deg)', fontsize=12)
-        ax.coords[1].set_axislabel('Dec (deg)', fontsize=12)
-    else:
-        ax.set_xlabel('RA (deg)', fontsize=12)
-        ax.set_ylabel('Dec (deg)', fontsize=12)
+    ax.coords[0].set_axislabel('RA (deg)', fontsize=12)
+    ax.coords[1].set_axislabel('Dec (deg)', fontsize=12)
 
     ax.set_title(f'Optimal Detector Positioning - Gaia DR2 {gaia_id}\n'
                  f'Precision: {opt_result["precision"]:.6f} | '
@@ -251,10 +286,7 @@ def create_optimization_visualization(gaia_id, config, opt_result, output_path=N
                  fontsize=14, weight='bold')
 
     # Grid
-    if survey_wcs is not None:
-        ax.coords.grid(color='white', alpha=0.3, linestyle=':', linewidth=0.5)
-    else:
-        ax.grid(True, alpha=0.3, linestyle=':', linewidth=0.5, color='white')
+    ax.coords.grid(color='white', alpha=0.3, linestyle=':', linewidth=0.5)
 
     # Create secondary axes for Detector X/Y coordinates
     # We need to create transformation functions with bounds checking
@@ -345,7 +377,7 @@ def create_optimization_visualization(gaia_id, config, opt_result, output_path=N
     logger.info(f"Visualization saved to: {output_path}")
 
 def save_precision_map_png(precision_map, config, gaia_id, optimal_x_det, optimal_y_det,
-                          best_precision, det_width, det_height):
+                          best_precision, det_width, det_height, output_dir=None):
     """
     Create a PNG visualization of the precision map.
 
@@ -358,6 +390,7 @@ def save_precision_map_png(precision_map, config, gaia_id, optimal_x_det, optima
         best_precision: Best precision value
         det_width: Full detector width (detector pixels)
         det_height: Full detector height (detector pixels)
+        output_dir: Output directory (if None, creates default run dir)
     """
 
 
@@ -466,7 +499,7 @@ def save_precision_map_png(precision_map, config, gaia_id, optimal_x_det, optima
     ax.grid(True, alpha=0.3, linestyle=':', linewidth=0.5, color='white')
 
     # Generate output filename
-    run_dir = create_run_directory(gaia_id)
+    run_dir = create_run_directory(gaia_id, output_dir=output_dir, config=config)
     ref_image_base = 'noref'
     if 'reference_image' in config:
         ref_image_base = os.path.splitext(os.path.basename(config['reference_image']))[0]

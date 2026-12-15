@@ -10,7 +10,8 @@ logger = logging.getLogger(__name__)
 
 from bad_pixel_handling import aperture_contains_bad_pixels, distance_to_nearest_hazard
 from comparison_star_selection import calculate_expansion_factor, select_comparison_stars, aperture_on_detector
-from coordinate_utils import create_wcs, sky_to_pixel, pixel_to_sky
+from coordinate_utils import (UnreachablePositionError, create_wcs, pixel_offset_to_sky, pixel_to_sky,
+                              propagate_to_now, sky_to_pixel)
 from gaia_queries import get_field_jmag, get_target_properties
 from precision_prediction import convert_j_to_zyj, prediction_from_DT
 from utils import to_float, create_run_directory
@@ -56,7 +57,10 @@ def test_single_position(target_x, target_y, target_ra, target_dec,
         return {'failure_reason': 'target_bad_pixels'}
 
     # Create WCS for this target position
-    wcs_obj = create_wcs(target_ra, target_dec, target_x, target_y, config)
+    try:
+        wcs_obj = create_wcs(target_ra, target_dec, target_x, target_y, config)
+    except UnreachablePositionError:
+        return {'failure_reason': 'unreachable'}
 
     # Transform all comparison stars to pixel coordinates
     comp_x, comp_y = sky_to_pixel(comp_stars['ra'], comp_stars['dec'], wcs_obj)
@@ -90,7 +94,8 @@ def test_single_position(target_x, target_y, target_ra, target_dec,
         'combined_mag': to_float(comp_selection['combined_mag'])
     }
 
-def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=False, n_jobs=-1):
+def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=False, n_jobs=-1,
+                             output_dir=None):
     """
     Find optimal detector position for target star to maximize photometric precision.
 
@@ -100,6 +105,7 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
         bad_pixel_map: 2D boolean array where True = bad pixel (passed in, not loaded)
         save_precision_map: If True, save 2D precision map as FITS file
         n_jobs: Number of parallel jobs for grid search (default: -1, use all cores)
+        output_dir: Directory for the precision map (if None, creates default run dir)
 
     Returns:
         dict containing:
@@ -107,8 +113,8 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
             - 'optimal_y': Best Y pixel position
             - 'precision': Predicted precision at optimal position
             - 'n_comparison_stars': Number of usable comparison stars
-            - 'target_ra': Target RA (degrees)
-            - 'target_dec': Target Dec (degrees)
+            - 'target_ra': Target RA at the current epoch (degrees)
+            - 'target_dec': Target Dec at the current epoch (degrees)
             - 'precision_map': 2D array of precision values (if save_precision_map=True)
     """
     logger.info("\n=== Starting Position Optimization ===")
@@ -127,8 +133,8 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
 
     # Get target properties independently — handles missing 2MASS via G+Teff fallback
     target = get_target_properties(gaia_id, config=config, use_local_db=config.get('use_local_db', True))
-    target_ra = target['ra']
-    target_dec = target['dec']
+    # Move the target to the current epoch, as get_field_jmag does for the comparison stars
+    target_ra, target_dec = propagate_to_now(target)
     target_jmag = target['j_m']
     target_teff = target['teff_val']
     if target['j_estimated']:
@@ -218,6 +224,7 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
     n_target_bad_pix = sum(1 for r in all_results if r is not None and r.get('failure_reason') == 'target_bad_pixels')
     n_target_off_detector = sum(
         1 for r in all_results if r is not None and r.get('failure_reason') == 'target_off_detector')
+    n_unreachable = sum(1 for r in all_results if r is not None and r.get('failure_reason') == 'unreachable')
     n_no_valid_comps = sum(1 for r in all_results if r is not None and r.get('failure_reason') == 'no_valid_comps')
 
     # Filter out failed positions (those with 'failure_reason' key)
@@ -228,6 +235,8 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
     logger.info(
         f"Target aperture off detector: {n_target_off_detector} ({n_target_off_detector / n_tested * 100:.1f}%)")
     logger.info(f"Target aperture contains bad pixels: {n_target_bad_pix} ({n_target_bad_pix / n_tested * 100:.1f}%)")
+    if n_unreachable > 0:
+        logger.info(f"Too close to the pole to reach: {n_unreachable} ({n_unreachable / n_tested * 100:.1f}%)")
     logger.info(f"No valid comparison stars: {n_no_valid_comps} ({n_no_valid_comps / n_tested * 100:.1f}%)")
     logger.info(f"Successful positions: {len(results)} ({len(results) / n_tested * 100:.1f}%)")
 
@@ -285,10 +294,9 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
     wcs_optimal = create_wcs(target_ra, target_dec, best_result['x'], best_result['y'], config)
     center_ra, center_dec = pixel_to_sky(center_x, center_y, wcs_optimal)
 
-    # Calculate offset in RA/Dec (target is at the reference position of the WCS)
-    # The target RA/Dec is the WCS reference point, so offset from center:
-    offset_ra = target_ra - center_ra  # degrees
-    offset_dec = target_dec - center_dec  # degrees
+    # Offset of the target from the detector centre on the sky, east and north.
+    # The RA offset is an angle on the sky, not a difference in RA, so it works at any declination.
+    offset_ra, offset_dec = pixel_offset_to_sky(offset_x, offset_y, config)  # degrees
 
     # Convert to arcseconds for readability
     offset_ra_arcsec = offset_ra * 3600.0
@@ -329,7 +337,7 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
         logger.info(f"Precision map contains {n_filled} valid positions")
 
         # Generate output filename
-        run_dir = create_run_directory(gaia_id)
+        run_dir = create_run_directory(gaia_id, output_dir=output_dir, config=config)
         ref_image_base = 'noref'
         if 'reference_image' in config:
             ref_image_base = os.path.splitext(os.path.basename(config['reference_image']))[0]
@@ -379,7 +387,7 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
         # Create PNG visualization
         save_precision_map_png(precision_map, config, gaia_id,
                                best_result['x'], best_result['y'], best_precision,
-                               det_width, det_height)
+                               det_width, det_height, output_dir=output_dir)
 
     target_jmag_val = float(target_jmag)
 

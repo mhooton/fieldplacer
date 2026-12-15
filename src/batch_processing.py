@@ -1,7 +1,7 @@
 from datetime import datetime
 import csv
 import json
-from paths import PROJECT_ROOT, RUNS_DIR
+from paths import PROJECT_ROOT, get_runs_dir
 
 def _is_pipe_delimited(target_list_path):
     """
@@ -151,16 +151,19 @@ def read_target_list(filename):
     return gaia_ids
 
 
-def create_batch_directory():
+def create_batch_directory(config=None):
     """
     Create batch output directory.
+
+    Args:
+        config: Configuration dictionary, which may set runs_dir
 
     Returns:
         Absolute path to batch directory
     """
 
     date_str = datetime.now().strftime("%Y%m%d")
-    batch_dir = RUNS_DIR / f"batch_{date_str}"
+    batch_dir = get_runs_dir(config) / f"batch_{date_str}"
 
     # Create directory
     batch_dir.mkdir(parents=True, exist_ok=True)

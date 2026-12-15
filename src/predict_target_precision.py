@@ -18,16 +18,18 @@ logger = logging.getLogger(__name__)
 # Load modules
 from config import load_config
 from bad_pixel_handling import load_bad_pixel_map
+from comparison_star_selection import calculate_expansion_factor, select_comparison_stars
+from coordinate_utils import create_wcs, propagate_to_now, sky_to_pixel
 from batch_processing import (read_target_list, save_batch_metadata, initialize_batch_csv, append_to_batch_csv,
                               load_and_validate_batch_metadata, read_completed_targets)
 from gaia_queries import get_field_jmag, get_target_properties
 from optimization import optimize_target_position
-from paths import RUNS_DIR
+from paths import get_runs_dir
 from precision_prediction import convert_j_to_zyj, combined_mag, effective_mg, prediction_from_fit, prediction_from_DT
 from utils import create_run_directory, to_float
 
 
-def save_optimization_results(result, gaia_id, output_dir=None):
+def save_optimization_results(result, gaia_id, output_dir=None, config=None):
     """
     Save optimization results to JSON file in run directory.
 
@@ -35,10 +37,11 @@ def save_optimization_results(result, gaia_id, output_dir=None):
         result: Dictionary returned from optimize_target_position()
         gaia_id: Gaia DR2 source_id
         output_dir: Optional output directory (if None, creates default run dir)
+        config: Configuration dictionary, which may set runs_dir
     """
 
     # Get or create output directory
-    run_dir = create_run_directory(gaia_id, output_dir=output_dir)
+    run_dir = create_run_directory(gaia_id, output_dir=output_dir, config=config)
 
     # Build the file path inside that directory
     output_path = run_dir / f"optimization_{gaia_id}.json"
@@ -90,6 +93,7 @@ def predict(gaia_id, config, bad_pixel_map, optimize=False, save_results=False,
         save_results: If True, save optimization results to JSON file
         create_viz: If True, create PNG visualization of optimization
         save_precision_map: If True, save precision map FITS file (only when optimize=True)
+        output_dir: Directory for all output files (if None, creates default run dir)
         n_jobs: Number of parallel jobs for grid search (default: 4)
     """
 
@@ -98,7 +102,7 @@ def predict(gaia_id, config, bad_pixel_map, optimize=False, save_results=False,
         start_time = time.time()
         opt_result = optimize_target_position(gaia_id, config, bad_pixel_map,
                                               save_precision_map=save_precision_map,
-                                              n_jobs=n_jobs)
+                                              n_jobs=n_jobs, output_dir=output_dir)
         processing_time = time.time() - start_time
 
         # Add metadata to result
@@ -119,12 +123,12 @@ def predict(gaia_id, config, bad_pixel_map, optimize=False, save_results=False,
 
         # Save results if requested
         if save_results:
-            save_optimization_results(opt_result, gaia_id, output_dir=output_dir)
+            save_optimization_results(opt_result, gaia_id, output_dir=output_dir, config=config)
 
         # Create visualization if requested
         if create_viz:
             from visualization import create_optimization_visualization
-            create_optimization_visualization(gaia_id, config, opt_result, output_path=output_dir)
+            create_optimization_visualization(gaia_id, config, opt_result, output_dir=output_dir)
 
         return opt_result
 
@@ -136,15 +140,29 @@ def predict(gaia_id, config, bad_pixel_map, optimize=False, save_results=False,
         logger.warning(f"Target J magnitude was estimated from G+Teff — precision prediction will be approximate")
 
     # Get comparison stars for the field — target already excluded
-    jmag_data = get_field_jmag(gaia_id, config, use_local_db=config.get('use_local_db', True))
+    jmag_data = get_field_jmag(gaia_id, config, expansion_factor=calculate_expansion_factor(config),
+                               use_local_db=config.get('use_local_db', True))
 
     # Filter comparison stars by magnitude range (from config)
     fainter_limit = config['comparison_star_limits']['fainter_limit']
     brighter_limit = config['comparison_star_limits']['brighter_limit']
-    comp_star_mag = jmag_data[
+    comp_stars = jmag_data[
         (jmag_data['j_m'] < target_jmag + fainter_limit) &
         (jmag_data['j_m'] > target_jmag + brighter_limit)
-        ]['j_m']
+        ]
+
+    # Select comparison stars as the optimiser does, with the target at the detector centre
+    center_x = config['detector']['width_pixels'] / 2.0
+    center_y = config['detector']['height_pixels'] / 2.0
+    target_ra, target_dec = propagate_to_now(target)
+    wcs_obj = create_wcs(target_ra, target_dec, center_x, center_y, config)
+    comp_x, comp_y = sky_to_pixel(comp_stars['ra'], comp_stars['dec'], wcs_obj)
+    comp_selection = select_comparison_stars(center_x, center_y, comp_x, comp_y, comp_stars['j_m'],
+                                             bad_pixel_map, config)
+    if comp_selection['n_valid'] == 0:
+        raise ValueError("No usable comparison stars with the target at the detector centre")
+    # Plain array, as the masked columns returned by the Gaia archive break np.concatenate
+    comp_star_mag = np.asarray(comp_selection['j_magnitudes'], dtype=float)
 
     # Build combined magnitude array with target prepended at index 0
     target_zyj = to_float(convert_j_to_zyj(target_jmag, config))
@@ -158,6 +176,10 @@ def predict(gaia_id, config, bad_pixel_map, optimize=False, save_results=False,
     # Calculate combined magnitude without target
     combined_mags_wo_target = combined_mag(comp_zyj_mags)
 
+    # Predict precision from the quadratic fit, which is in log10
+    predicted_precision = 10 ** prediction_from_fit(combined_mags, config)
+    eff_predicted_precision = 10 ** prediction_from_fit(effective_mag, config)
+
     # Extract remaining target properties
     n_comp = len(comp_star_mag)
     target_teff = to_float(target_teff)
@@ -165,6 +187,7 @@ def predict(gaia_id, config, bad_pixel_map, optimize=False, save_results=False,
     effective_mag = to_float(effective_mag)
     combined_mags_wo_target = to_float(combined_mags_wo_target)
     predicted_precision = to_float(predicted_precision)
+    eff_predicted_precision = to_float(eff_predicted_precision)
 
     # Print target information
     logger.info(f"\n--- Target Star Information ---")
@@ -243,10 +266,10 @@ Examples:
     parser.add_argument('--force-config', action='store_true',
                         help='Override configuration validation errors when resuming')
 
-    parser.add_argument('--download-bpm', action='store_true', default=True,
-                        help='Download latest BPM from server (default: True)')
+    parser.add_argument('--download-bpm', action='store_true', default=None,
+                        help='Download latest BPM from server (default: use_latest_BPM in config)')
     parser.add_argument('--no-download-bpm', dest='download_bpm', action='store_false',
-                        help='Skip BPM download, use existing file')
+                        help='Skip BPM download, use bad_pixel_map_path in config')
     parser.add_argument('--config', type=str, default=None, metavar='PATH',
                         help='Path to config JSON file (default: uses built-in default path)')
 
@@ -356,7 +379,7 @@ Examples:
             return
 
         # Create/access batch directory
-        batch_dir = RUNS_DIR / f"batch_{date_str}"
+        batch_dir = get_runs_dir(config) / f"batch_{date_str}"
         batch_dir.mkdir(parents=True, exist_ok=True)
 
         csv_path = batch_dir / f"batch_summary_{date_str}.csv"
@@ -372,8 +395,12 @@ Examples:
 
             # Override config to use original BPM
             original_bpm_path = metadata['bad_pixel_map']
+            if not Path(original_bpm_path).exists():
+                print(f"Error: Original bad pixel map not found: {original_bpm_path}")
+                print("Cannot resume batch with a different bad pixel map.")
+                return
             config['detector']['bad_pixel_map_path'] = original_bpm_path
-            config['download_BPM_from_server'] = False
+            config['use_latest_BPM'] = False
             print(f"\nReloading original bad pixel map: {original_bpm_path}")
             bad_pixel_map = load_bad_pixel_map(config)
             n_bad_pixels = np.sum(bad_pixel_map)
@@ -422,7 +449,7 @@ Examples:
 
             try:
                 # Create output directory for this target (flat structure)
-                target_output_dir = RUNS_DIR / f"{gaia_id}_{date_str}"
+                target_output_dir = get_runs_dir(config) / f"{gaia_id}_{date_str}"
                 target_output_dir.mkdir(parents=True, exist_ok=True)
 
                 # Run optimization with explicit output directory
