@@ -1,0 +1,26 @@
+# Environment for goibniu, including mphot, which needs Python 3.11 or later:
+#
+#     conda env create -f environment.yml
+#     conda activate goibniu-mphot
+#
+# scikit-learn is pinned because the saved SPIRIT decision tree can
+# only be read by the version that wrote it.
+name: goibniu-mphot
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - pip
+  - pip:
+      - numpy==1.26.4
+      - scikit-learn==1.2.2
+      - scipy==1.15.3
+      - joblib==1.5.2
+      - pandas==2.3.3
+      - astropy==6.1.7
+      - astroquery==0.4.11
+      - matplotlib==3.10.7
+      - paramiko==4.0.0
+      - mphot==2.0.0
+      - photutils==1.13.0
+      - twirl==0.6.0

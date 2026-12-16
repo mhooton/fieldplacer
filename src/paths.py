@@ -12,6 +12,9 @@ CONFIG_DIR = PROJECT_ROOT / "configs"
 BPM_DIR = PROJECT_ROOT / "BPMs"
 REF_IMAGE_DIR = PROJECT_ROOT / "ref_images"
 MODEL_PATH = CONFIG_DIR / "precision_prediction_model.joblib"
+INSTRUMENT_DIR = PROJECT_ROOT / "instruments"
+CURVES_DIR = INSTRUMENT_DIR / "curves"
+MPHOT_CACHE_DIR = PROJECT_ROOT / ".mphot_cache"
 
 # Default RUNS_DIR: from config.json if present, otherwise PROJECT_ROOT / "runs".
 # Use get_runs_dir(config) where a config is loaded, as --config may name another file.

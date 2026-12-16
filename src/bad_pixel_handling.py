@@ -2,7 +2,8 @@ import numpy as np
 import paramiko
 from datetime import datetime, timedelta
 import os
-from astropy.io import fits
+from scipy.ndimage import distance_transform_edt
+from fits_reader import find_image
 from paths import BPM_DIR
 import re
 from pathlib import Path
@@ -163,7 +164,18 @@ def load_bad_pixel_map(config):
     3. Most recent dated BPM in BPMs directory
     4. Any BPM in BPMs directory
     5. Error if none found
+
+    The search for the latest map only applies to SPIRIT. Other instruments use the map named in
+    their profile, or none.
     """
+    if config.get('instrument') and not config.get('speculoos_bad_pixel_maps'):
+        bpm_path = config['detector']['bad_pixel_map_path']
+        if not bpm_path:
+            return np.zeros((config['detector']['height_pixels'], config['detector']['width_pixels']), dtype=bool)
+        if not Path(bpm_path).exists():
+            raise FileNotFoundError(f"Bad pixel map for {config['instrument']} not found: {bpm_path}")
+        return read_bad_pixel_map(bpm_path, config)
+
     BPM_DIR.mkdir(parents=True, exist_ok=True)
     bpm_path = None
 
@@ -193,7 +205,7 @@ def load_bad_pixel_map(config):
                 logger.warning("Credentials unavailable for BPM download")
     else:
         # Check config for explicit path
-        if 'bad_pixel_map_path' in config.get('detector', {}):
+        if config.get('detector', {}).get('bad_pixel_map_path'):
             config_path = Path(config['detector']['bad_pixel_map_path'])
             if config_path.exists():
                 bpm_path = config_path
@@ -218,11 +230,31 @@ def load_bad_pixel_map(config):
     # Update config with final path
     config['detector']['bad_pixel_map_path'] = str(bpm_path)
 
-    # Load the BPM
-    with fits.open(bpm_path) as hdul:
-        bad_pixel_data = hdul[0].data
+    return read_bad_pixel_map(bpm_path, config)
 
-    return bad_pixel_data.astype(bool)
+
+def read_bad_pixel_map(bpm_path, config):
+    """
+    Read a bad pixel map, and check that it is for this detector.
+
+    Args:
+        bpm_path: Path to FITS file, with 0 for good pixels and anything else for bad
+        config: Configuration dictionary
+
+    Returns:
+        2D boolean array where True = bad pixel
+    """
+    _, data, _ = find_image(bpm_path)
+    bad_pixel_map = data.astype(bool)
+
+    expected = config['detector']['height_pixels'], config['detector']['width_pixels']
+    if bad_pixel_map.shape != expected:
+        raise ValueError(f"Bad pixel map {bpm_path} is {bad_pixel_map.shape[1]}x{bad_pixel_map.shape[0]} pixels, "
+                         f"but the detector is {expected[1]}x{expected[0]}")
+    if bad_pixel_map.mean() > 0.5:
+        raise ValueError(f"Bad pixel map {bpm_path} marks {bad_pixel_map.mean():.0%} of pixels as bad. "
+                         f"It should be 0 for good pixels and 1 for bad.")
+    return bad_pixel_map
 
 
 def find_most_recent_bpm():
@@ -301,7 +333,19 @@ def aperture_contains_bad_pixels(x, y, radius, bad_pixel_map):
         return np.any(bad_pixel_map[y_min:y_max, x_min:x_max][mask])
     return False
 
-def distance_to_nearest_hazard(x, y, bad_pixel_map, det_width, det_height, edge_padding):
+def distance_to_bad_pixels(bad_pixel_map):
+    """
+    Get the distance from every pixel to the nearest bad one.
+
+    Returns:
+        2D array of distances (pixels), infinite if there are no bad pixels
+    """
+    if not bad_pixel_map.any():
+        return np.full(bad_pixel_map.shape, np.inf)
+    return distance_transform_edt(~bad_pixel_map)
+
+
+def distance_to_nearest_hazard(x, y, bad_pixel_map, det_width, det_height, edge_padding, distances=None):
     """
     Calculate distance from position to nearest hazard (bad pixel or detector edge).
 
@@ -316,6 +360,7 @@ def distance_to_nearest_hazard(x, y, bad_pixel_map, det_width, det_height, edge_
         det_width: Detector width (pixels)
         det_height: Detector height (pixels)
         edge_padding: Edge padding (pixels)
+        distances: Array from distance_to_bad_pixels, which saves time when testing many positions
 
     Returns:
         Distance to nearest hazard (pixels)
@@ -327,6 +372,9 @@ def distance_to_nearest_hazard(x, y, bad_pixel_map, det_width, det_height, edge_
     dist_to_top = (det_height - edge_padding) - y
 
     dist_to_edge = min(dist_to_left, dist_to_right, dist_to_bottom, dist_to_top)
+
+    if distances is not None and x == int(x) and y == int(y):
+        return min(dist_to_edge, distances[int(y), int(x)])
 
     # Find all bad pixel locations
     bad_y, bad_x = np.where(bad_pixel_map)

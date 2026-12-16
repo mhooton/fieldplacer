@@ -171,12 +171,46 @@ def create_batch_directory(config=None):
     return batch_dir
 
 
-def initialize_batch_csv(batch_dir):
+# Columns of the batch summary
+CSV_COLUMNS = [
+    'gaia_id',
+    'status',
+    'timestamp',
+    'target_ra',
+    'target_dec',
+    'optimal_x',
+    'optimal_y',
+    'detector_center_ra',
+    'detector_center_dec',
+    'target_offset_x',
+    'target_offset_y',
+    'target_offset_ra_arcsec',
+    'target_offset_dec_arcsec',
+    'precision',
+    'n_comparison_stars',
+    'combined_mag',
+    'target_jmag',
+    'target_zyj',
+    'target_teff',
+    'distance_to_hazard',
+    'reference_image',
+    'bad_pixel_map',
+    'processing_time_seconds',
+    'error_message'
+]
+
+# Extra columns for runs that use an instrument profile
+INSTRUMENT_CSV_COLUMNS = ['instrument', 'precision_model', 'band', 'target_mag', 'exposure_time_s', 'bin_minutes',
+                          'rotate_deg']
+
+
+def initialize_batch_csv(batch_dir, config=None):
     """
     Create and initialize batch summary CSV file.
 
     Args:
         batch_dir: Path to batch directory
+        config: Configuration dictionary
 
     Returns:
         Path to CSV file
@@ -184,39 +218,10 @@ def initialize_batch_csv(batch_dir):
 
     date_str = datetime.now().strftime("%Y%m%d")
     csv_path = batch_dir / f"batch_summary_{date_str}.csv"
+    columns = CSV_COLUMNS + (INSTRUMENT_CSV_COLUMNS if (config or {}).get('instrument') else [])
 
-    # Define CSV headers
-    headers = [
-        'gaia_id',
-        'status',
-        'timestamp',
-        'target_ra',
-        'target_dec',
-        'optimal_x',
-        'optimal_y',
-        'detector_center_ra',
-        'detector_center_dec',
-        'target_offset_x',
-        'target_offset_y',
-        'target_offset_ra_arcsec',
-        'target_offset_dec_arcsec',
-        'precision',
-        'n_comparison_stars',
-        'combined_mag',
-        'target_jmag',
-        'target_zyj',
-        'target_teff',
-        'distance_to_hazard',
-        'reference_image',
-        'bad_pixel_map',
-        'processing_time_seconds',
-        'error_message'
-    ]
-
-    # Write header
     with open(csv_path, 'w', newline='') as f:
-        writer = csv.writer(f)
-        writer.writerow(headers)
+        csv.writer(f).writerow(columns)
 
     return csv_path
 
@@ -229,36 +234,26 @@ def append_to_batch_csv(csv_path, result):
         csv_path: Path to CSV file
         result: Dictionary with result data
     """
-    row = [
-        result.get('gaia_id', ''),
-        result.get('status', ''),
-        result.get('timestamp', ''),
-        result.get('target_ra', ''),
-        result.get('target_dec', ''),
-        result.get('optimal_x', ''),
-        result.get('optimal_y', ''),
-        result.get('detector_center_ra', ''),
-        result.get('detector_center_dec', ''),
-        result.get('target_offset_x', ''),
-        result.get('target_offset_y', ''),
-        result.get('target_offset_ra_arcsec', ''),
-        result.get('target_offset_dec_arcsec', ''),
-        result.get('precision', ''),
-        result.get('n_comparison_stars', ''),
-        result.get('combined_mag', ''),
-        result.get('target_jmag', ''),
-        result.get('target_zyj', ''),
-        result.get('target_teff', ''),
-        result.get('distance_to_hazard', ''),
-        result.get('reference_image', ''),
-        result.get('bad_pixel_map', ''),
-        result.get('processing_time_seconds', ''),
-        result.get('error_message', '')
-    ]
+    # Use the columns the file already has, so that batches started by older versions can be resumed
+    with open(csv_path, 'r', newline='') as f:
+        columns = next(csv.reader(f))
 
     with open(csv_path, 'a', newline='') as f:
-        writer = csv.writer(f)
-        writer.writerow(row)
+        writer = csv.DictWriter(f, columns, restval='', extrasaction='ignore')
+        writer.writerow({key: '' if value is None else value for key, value in result.items()})
+
+
+def _instrument_settings(config):
+    """
+    Get the settings from an instrument profile that affect results, in the form they have in a JSON file.
+
+    Returns None if the run does not use a profile.
+    """
+    if not config.get('instrument'):
+        return None
+    keys = ('instrument', 'precision_model', 'band', 'rotate_deg', 'wcs', 'comparison_star_limits', 'telescope',
+            'camera', 'throughput', 'conditions', 'exposure')
+    return json.loads(json.dumps({key: config[key] for key in keys if key in config}))
 
 
 def save_batch_metadata(batch_dir, date_str, target_list_file, config):
@@ -284,6 +279,9 @@ def save_batch_metadata(batch_dir, date_str, target_list_file, config):
         'detector_width': config['detector']['width_pixels'],
         'detector_height': config['detector']['height_pixels']
     }
+    settings = _instrument_settings(config)
+    if settings:
+        metadata['instrument_settings'] = settings
 
     metadata_path = batch_dir / 'batch_metadata.json'
     with open(metadata_path, 'w') as f:
@@ -352,6 +350,11 @@ def load_and_validate_batch_metadata(batch_dir, config, force_config=False):
         mismatches.append(
             f"Detector height: {config['detector']['height_pixels']} vs {metadata['detector_height']}"
         )
+
+    original, current = metadata.get('instrument_settings') or {}, _instrument_settings(config) or {}
+    for key in sorted({*original, *current}):
+        if original.get(key) != current.get(key):
+            mismatches.append(f"{key}: {current.get(key)} vs {original.get(key)}")
 
     if mismatches:
         error_msg = "\nERROR: Configuration mismatch detected:\n"

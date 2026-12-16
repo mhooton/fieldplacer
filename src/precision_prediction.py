@@ -1,3 +1,5 @@
+from functools import lru_cache
+
 import numpy as np
 import joblib
 from paths import MODEL_PATH
@@ -8,6 +10,8 @@ def convert_j_to_zyj(jmag, config):
     """
     Convert J-band magnitude to zYJ filter magnitude using linear transformation.
 
+    Only SPIRIT has this conversion. For other instruments, magnitudes are returned unchanged.
+
     Args:
         jmag: J-band magnitude(s)
         config: Configuration dictionary
@@ -15,6 +19,8 @@ def convert_j_to_zyj(jmag, config):
     Returns:
         zYJ magnitude(s)
     """
+    if 'j_to_zyj_conversion' not in config:
+        return jmag
     slope = config['j_to_zyj_conversion']['slope']
     intercept = config['j_to_zyj_conversion']['intercept']
     return (jmag - intercept) / slope
@@ -88,6 +94,12 @@ def prediction_from_fit(total_mag, config):
     coeffs = config['quadratic_fit_coefficients']
     return np.polyval(coeffs, total_mag)  # Precision in log10
 
+@lru_cache(maxsize=1)
+def load_decision_tree():
+    """Load the trained Decision Tree model, once per process."""
+    return joblib.load(MODEL_PATH)['model']
+
+
 def prediction_from_DT(features):
     """
     Predict photometric precision using trained Decision Tree model.
@@ -98,13 +110,7 @@ def prediction_from_DT(features):
     Returns:
         Predicted precision (linear scale)
     """
-    # OLD:
-    # model_dict = joblib.load('precision_prediction_model.joblib')
-
-    # NEW:
-    model_dict = joblib.load(MODEL_PATH)
-
-    model = model_dict['model']
+    model = load_decision_tree()
     feature_array = features[['Comp stars', 'zYJ mag', 'Combined mag', 'Teff']].values
     precision = model.predict(feature_array)[0]
     return precision

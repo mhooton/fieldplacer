@@ -9,6 +9,11 @@ import logging
 
 DEFAULT_TEFF_FALLBACK = 3000.0
 
+# Where to find the magnitude in each catalogue band
+ARCHIVE_MAGS = {'J': 'tm.j_m', 'G': 'g.phot_g_mean_mag', 'BP': 'g.phot_bp_mean_mag', 'RP': 'g.phot_rp_mean_mag'}
+LOCAL_MAGS = {'J': 'j_m', 'G': 'phot_g_mean_mag', 'BP': '(phot_g_mean_mag - g_rp + bp_rp)',
+              'RP': '(phot_g_mean_mag - g_rp)'}
+
 
 def _get_gaia():
     """
@@ -187,32 +192,89 @@ def estimate_j_from_g_teff(g_mag, teff):
     return g_mag - g_minus_j
 
 
-def _get_target_properties_archive(gaia_id, config=None):
-    """
-    Retrieve properties of the target star by Gaia DR2 source_id.
+def _band(config):
+    """Get the catalogue band that stars are compared in."""
+    return (config or {}).get('band', 'J')
 
-    Attempts to get J magnitude from 2MASS cross-match. If the target has
-    no 2MASS match, falls back to estimating J from G magnitude and Teff.
-    Fails hard if neither path is available.
+
+def _build_target(gaia_id, config, ra, dec, pmra, pmdec, ref_epoch, teff, g_mag, j_m, mag):
+    """
+    Build the dictionary of target properties, filling in missing values where possible.
+
+    If the band is J and the target has no 2MASS match, J is estimated from G and Teff.
 
     Args:
         gaia_id: Gaia DR2 source_id of the target star
-        config: Configuration dictionary (used for teff_fallback)
+        config: Configuration dictionary (used for band and teff_fallback)
+        ra, dec, pmra, pmdec, ref_epoch, teff, g_mag, j_m: Catalogue values
+        mag: Magnitude in the configured band
 
     Returns:
-        dict with keys: ra, dec, pmra, pmdec, ref_epoch, j_m, teff_val, j_estimated
+        dict with keys: ra, dec, pmra, pmdec, ref_epoch, j_m, mag, teff_val, j_estimated
             ra, dec: Catalogue position at ref_epoch, not the current position
+            j_m: 2MASS J magnitude, or None if it is missing and not needed
+            mag: Magnitude in the configured band
             j_estimated: True if J was estimated from G+Teff, False if from 2MASS
 
     Raises:
-        ValueError: If target not found, or J magnitude cannot be determined
+        ValueError: If the magnitude cannot be determined
     """
-    # First query: attempt to get target with 2MASS J magnitude.
+    band = _band(config)
+    teff, g_mag, j_m, mag = (_float_or_none(value) for value in (teff, g_mag, j_m, mag))
+    j_estimated = False
+
+    if band != 'J':
+        if mag is None:
+            raise ValueError(f"Target star {gaia_id} has no {band} magnitude in Gaia.")
+    elif j_m is not None:
+        logging.info(f"Target {gaia_id}: using 2MASS J={j_m:.3f}")
+    else:
+        for value, name in ((teff, 'Teff'), (g_mag, 'G magnitude')):
+            if value is None:
+                raise ValueError(
+                    f"Target star {gaia_id} has no 2MASS J magnitude and no {name} in Gaia. "
+                    f"Cannot determine J magnitude."
+                )
+        j_m = estimate_j_from_g_teff(g_mag, teff)
+        j_estimated = True
+        logging.warning(
+            f"Target {gaia_id}: no 2MASS match found. "
+            f"Estimated J={j_m:.3f} from G={g_mag:.3f}, Teff={teff:.0f}K. "
+            f"Precision prediction will be approximate."
+        )
+
+    return {
+        'ra': float(ra),
+        'dec': float(dec),
+        'pmra': _float_or_none(pmra) or 0.0,
+        'pmdec': _float_or_none(pmdec) or 0.0,
+        'ref_epoch': ref_epoch,
+        'j_m': j_m,
+        'mag': j_m if band == 'J' else mag,
+        'teff_val': _teff_or_fallback(teff, gaia_id, config),
+        'j_estimated': j_estimated
+    }
+
+
+def _get_target_properties_archive(gaia_id, config=None):
+    """
+    Retrieve properties of the target star from the Gaia archive by DR2 source_id.
+
+    Args:
+        gaia_id: Gaia DR2 source_id of the target star
+        config: Configuration dictionary (used for band and teff_fallback)
+
+    Returns:
+        dict, as for _build_target
+
+    Raises:
+        ValueError: If target not found, or its magnitude cannot be determined
+    """
     # The 2MASS match is selected in a subquery because the archive times out
     # (reported as a 500 error) if the whole 2MASS table is left-joined instead.
     adql_tmass = f"""
     SELECT g.source_id, g.ra, g.dec, g.pmra, g.pmdec, g.ref_epoch,
-           g.phot_g_mean_mag, g.teff_val, tm.j_m
+           g.phot_g_mean_mag, g.phot_bp_mean_mag, g.phot_rp_mean_mag, g.teff_val, tm.j_m
     FROM gaiadr2.gaia_source AS g
     LEFT JOIN (
         SELECT xmatch.source_id, tmass.j_m
@@ -230,122 +292,21 @@ def _get_target_properties_archive(gaia_id, config=None):
         raise ValueError(f"Target star {gaia_id} not found in Gaia DR2")
 
     row = result[0]
-    ra = float(row['ra'])
-    dec = float(row['dec'])
-    pmra = _float_or_none(row['pmra']) or 0.0
-    pmdec = _float_or_none(row['pmdec']) or 0.0
-    ref_epoch = _float_or_none(row['ref_epoch']) or 2015.5
-    teff = _float_or_none(row['teff_val'])
-    g_mag = _float_or_none(row['phot_g_mean_mag'])
-    j_m = _float_or_none(row['j_m'])
-    j_estimated = False
+    band = _band(config)
+    return _build_target(gaia_id, config, row['ra'], row['dec'], row['pmra'], row['pmdec'],
+                         _float_or_none(row['ref_epoch']) or 2015.5, row['teff_val'], row['phot_g_mean_mag'],
+                         row['j_m'], row[ARCHIVE_MAGS[band].split('.')[1]])
 
-    # Check if we have a direct 2MASS J magnitude
-    if j_m is not None:
-        logging.info(f"Target {gaia_id}: using 2MASS J={j_m:.3f}")
-    else:
-        # Fall back to G+Teff estimation
-        if teff is None:
-            raise ValueError(
-                f"Target star {gaia_id} has no 2MASS J magnitude and no Teff in Gaia DR2. "
-                f"Cannot determine J magnitude."
-            )
-        if g_mag is None:
-            raise ValueError(
-                f"Target star {gaia_id} has no 2MASS J magnitude and no G magnitude in Gaia DR2. "
-                f"Cannot determine J magnitude."
-            )
-        j_m = estimate_j_from_g_teff(g_mag, teff)
-        j_estimated = True
-        logging.warning(
-            f"Target {gaia_id}: no 2MASS match found. "
-            f"Estimated J={j_m:.3f} from G={g_mag:.3f}, Teff={teff:.0f}K. "
-            f"Precision prediction will be approximate."
-        )
-
-    return {
-        'ra': ra,
-        'dec': dec,
-        'pmra': pmra,
-        'pmdec': pmdec,
-        'ref_epoch': ref_epoch,
-        'j_m': j_m,
-        'teff_val': _teff_or_fallback(teff, gaia_id, config),
-        'j_estimated': j_estimated
-    }
-
-
-def _get_field_jmag_archive(gaia_id, config, expansion_factor=1.0):
-    """
-    Query Gaia DR2 for the target star and retrieve J-band magnitudes
-    for all stars in the surrounding field.
-
-    Args:
-        gaia_id: Gaia DR2 source_id of the target star
-        config: Configuration dictionary
-        expansion_factor: Factor to expand FOV (1.0 = config FOV, >1.0 = larger)
-
-    Returns:
-        Astropy Table containing source_id, ra, dec, J-band mag, and Teff
-        for all stars in the field
-    """
-    # Get target coordinates from Gaia to define the search box
-    target = _get_target_properties_archive(gaia_id, config)
-    ra, dec = propagate_to_now(target)
-
-    # Define search box dimensions (in degrees) from config
-    width = config['field_of_view']['width_arcmin'] / 60 * expansion_factor
-    height = config['field_of_view']['height_arcmin'] / 60 * expansion_factor
-
-    # Calculate half-widths for the box search
-    half_width = width / 2.0
-    half_height = height / 2.0
-    ra_half_width, min_dec, max_dec = _search_limits(ra, dec, half_width, half_height)
-
-    # Query for all comparison stars in field with confirmed 2MASS J magnitudes.
-    # Target is excluded — its properties are handled separately by get_target_properties.
-    # Inner joins intentional here: comparison stars without confirmed J mags are excluded.
-    adql = f"""
-        SELECT g.source_id, g.ra, g.dec, g.pmra, g.pmdec, g.ref_epoch, tm.j_m, g.teff_val
-        FROM gaiadr2.gaia_source AS g
-        JOIN gaiadr2.tmass_best_neighbour AS xmatch
-          ON g.source_id = xmatch.source_id
-        JOIN gaiadr1.tmass_original_valid AS tm
-          ON xmatch.tmass_oid = tm.tmass_oid
-        WHERE {_ra_condition('g.ra', ra, ra_half_width)}
-          AND g.dec BETWEEN {min_dec} AND {max_dec}
-          AND g.source_id != {gaia_id}
-        ORDER BY tm.j_m ASC
-        """
-
-    results = launch_job_async_with_retry(adql)
-
-    # Propagate all positions to current epoch
-    current_epoch = get_current_julian_year()
-
-    ra_corrected = []
-    dec_corrected = []
-
-    for row in results:
-        ra_new, dec_new = propagate_position(
-            row['ra'],
-            row['dec'],
-            row['pmra'],
-            row['pmdec'],
-            row['ref_epoch'],
-            current_epoch
-        )
-        ra_corrected.append(ra_new)
-        dec_corrected.append(dec_new)
-
-    # Update positions in the table
-    results['ra'] = ra_corrected
-    results['dec'] = dec_corrected
-
-    return _drop_distant_stars(results, ra, dec, half_width, half_height)
 
 DEFAULT_DB_PATH = '/gaia_database/gaia_dr3_unified_16jcut.db'
 GAIA_DR3_EPOCH = 2016.0
+
+
+def _check_band_available(error, band):
+    """Raise a clear error if a query failed because the local database lacks the colours a band needs."""
+    if 'no such column' in str(error) and 'rp' in str(error):
+        raise ValueError(f"The local Gaia database has no {band} magnitudes ({error}). "
+                         f"Set use_local_db to false to use the online archive.") from error
 
 
 def get_target_properties_local(gaia_id, config):
@@ -353,24 +314,17 @@ def get_target_properties_local(gaia_id, config):
     Retrieve properties of the target star from the local Gaia DR3 SQLite
     database, looked up by DR2 source_id.
 
-    Attempts to use j_m directly. Falls back to estimating J from
-    phot_g_mean_mag + teff_gspphot if j_m is NULL. Fails hard if neither
-    is available.
-
     Args:
         gaia_id: Gaia DR2 source_id of the target star (int or str)
-        config: Configuration dictionary (used for teff_fallback)
+        config: Configuration dictionary (used for band and teff_fallback)
 
     Returns:
-        dict with keys: ra, dec, pmra, pmdec, ref_epoch, j_m, teff_val,
-                        j_estimated
-            ra, dec: Catalogue position at ref_epoch, not the current position
+        dict, as for _build_target
 
     Raises:
-        ValueError: If target not found, or J magnitude cannot be determined
+        ValueError: If target not found, or its magnitude cannot be determined
     """
     db_path = os.environ.get('GAIADATABASEPATH', DEFAULT_DB_PATH)
-    gaia_id_str = str(gaia_id)
 
     # Determine which declination shard to query by doing a full-sky check.
     # We don't know dec yet, so query all shards until the source is found.
@@ -387,15 +341,16 @@ def get_target_properties_local(gaia_id, config):
             try:
                 cursor = conn.execute(
                     f"SELECT ra, dec, pmra, pmdec, phot_g_mean_mag, "
-                    f"teff_gspphot, j_m FROM '{shard}' "
+                    f"teff_gspphot, j_m, {LOCAL_MAGS[_band(config)]} FROM '{shard}' "
                     f"WHERE dr2_source_id = ?",
-                    (gaia_id_str,)
+                    (str(gaia_id),)
                 )
                 result = cursor.fetchone()
                 if result is not None:
                     row = result
                     break
-            except Exception:
+            except Exception as e:
+                _check_band_available(e, _band(config))
                 continue
     finally:
         conn.close()
@@ -405,139 +360,105 @@ def get_target_properties_local(gaia_id, config):
             f"Target star {gaia_id} not found in local Gaia database"
         )
 
-    ra, dec, pmra, pmdec, g_mag, teff, j_m = row
-    pmra  = _float_or_none(pmra)  or 0.0
-    pmdec = _float_or_none(pmdec) or 0.0
-    teff  = _float_or_none(teff)
-    g_mag = _float_or_none(g_mag)
-    j_m   = _float_or_none(j_m)
-    j_estimated = False
-
-    if j_m is not None:
-        logging.info(f"Target {gaia_id}: using database J={j_m:.3f}")
-    else:
-        if teff is None:
-            raise ValueError(
-                f"Target star {gaia_id} has no J magnitude and no Teff in "
-                f"local database. Cannot determine J magnitude."
-            )
-        if g_mag is None:
-            raise ValueError(
-                f"Target star {gaia_id} has no J magnitude and no G magnitude "
-                f"in local database. Cannot determine J magnitude."
-            )
-        j_m = estimate_j_from_g_teff(g_mag, teff)
-        j_estimated = True
-        logging.warning(
-            f"Target {gaia_id}: no J magnitude in database. "
-            f"Estimated J={j_m:.3f} from G={g_mag:.3f}, "
-            f"Teff={teff:.0f}K. Precision prediction will be approximate."
-        )
-
-    return {
-        'ra': float(ra),
-        'dec': float(dec),
-        'pmra': pmra,
-        'pmdec': pmdec,
-        'ref_epoch': GAIA_DR3_EPOCH,
-        'j_m': j_m,
-        'teff_val': _teff_or_fallback(teff, gaia_id, config),
-        'j_estimated': j_estimated
-    }
+    ra, dec, pmra, pmdec, g_mag, teff, j_m, mag = row
+    return _build_target(gaia_id, config, ra, dec, pmra, pmdec, GAIA_DR3_EPOCH, teff, g_mag, j_m, mag)
 
 
-def get_field_jmag_local(gaia_id, config, expansion_factor=1.0):
+def _query_archive(ra, dec, half_width, half_height, band, exclude_id=None, max_mag=None, brightest=None):
     """
-    Query the local Gaia DR3 SQLite database for all comparison stars in
-    the field surrounding the target, returning J-band magnitudes.
-
-    Stars with no J magnitude are silently excluded (consistent with the
-    INNER JOIN behaviour of the archive query).
+    Query the Gaia archive for stars in a box on the sky with a magnitude in the given band.
 
     Args:
-        gaia_id: Gaia DR2 source_id of the target star
-        config: Configuration dictionary
-        expansion_factor: Factor to expand FOV (1.0 = config FOV, >1.0 = larger)
+        ra, dec: Box centre (degrees)
+        half_width, half_height: Half-size of the box on the sky (degrees)
+        band: Key of ARCHIVE_MAGS
+        exclude_id: Gaia DR2 source_id of a star to leave out
+        max_mag: Faintest magnitude to return
+        brightest: Return only this many stars
 
     Returns:
-        Astropy Table with columns: source_id, ra, dec, j_m, teff_val
+        Astropy Table sorted by magnitude, with positions at each star's ref_epoch
     """
-    import sqlite3
-    from astropy.table import Table
-
-    db_path = os.environ.get('GAIADATABASEPATH', DEFAULT_DB_PATH)
-
-    target = get_target_properties_local(gaia_id, config)
-    ra, dec = propagate_to_now(target)
-
-    width  = config['field_of_view']['width_arcmin']  / 60 * expansion_factor
-    height = config['field_of_view']['height_arcmin'] / 60 * expansion_factor
-    half_width  = width  / 2.0
-    half_height = height / 2.0
     ra_half_width, min_dec, max_dec = _search_limits(ra, dec, half_width, half_height)
-    ra_condition = _ra_condition('ra', ra, ra_half_width)
+    mag = ARCHIVE_MAGS[band]
+    # Inner joins intentional here: stars without confirmed J mags are excluded.
+    tmass = """
+        JOIN gaiadr2.tmass_best_neighbour AS xmatch
+          ON g.source_id = xmatch.source_id
+        JOIN gaiadr1.tmass_original_valid AS tm
+          ON xmatch.tmass_oid = tm.tmass_oid""" if band == 'J' else ''
+    adql = f"""
+        SELECT {f'TOP {int(brightest)} ' if brightest else ''}g.source_id, g.ra, g.dec, g.pmra, g.pmdec,
+               g.ref_epoch, {mag}, g.teff_val
+        FROM gaiadr2.gaia_source AS g{tmass}
+        WHERE {_ra_condition('g.ra', ra, ra_half_width)}
+          AND g.dec BETWEEN {min_dec} AND {max_dec}
+          AND {mag} {f'<= {float(max_mag)}' if max_mag is not None else 'IS NOT NULL'}
+          {f'AND g.source_id != {exclude_id}' if exclude_id is not None else ''}
+        ORDER BY {mag} ASC
+        """
+    stars = launch_job_async_with_retry(adql)
+    stars['mag'] = stars[mag.split('.')[1]]
+    return stars
+
+
+def _query_local(ra, dec, half_width, half_height, band, exclude_id=None, max_mag=None, brightest=None):
+    """
+    Query the local Gaia DR3 SQLite database for stars in a box on the sky.
+
+    Stars with no magnitude in the band are silently excluded (consistent with the archive query).
+
+    Args: As for _query_archive
+
+    Returns:
+        Astropy Table sorted by magnitude, with positions at each star's ref_epoch
+    """
+    ra_half_width, min_dec, max_dec = _search_limits(ra, dec, half_width, half_height)
+    mag = LOCAL_MAGS[band]
+    conditions = [f"dec BETWEEN {min_dec} AND {max_dec}", _ra_condition('ra', ra, ra_half_width),
+                  f"{mag} {f'<= {float(max_mag)}' if max_mag is not None else 'IS NOT NULL'}"]
+    parameters = ()
+    if exclude_id is not None:
+        # Stars with no DR2 counterpart have no dr2_source_id, and != would leave them out. The
+        # database has no J magnitudes for them, so this only matters in the Gaia bands.
+        conditions.append("dr2_source_id != ?" if band == 'J' else "(dr2_source_id IS NULL OR dr2_source_id != ?)")
+        parameters = (str(exclude_id),)
+    limit = f"ORDER BY {mag} LIMIT {int(brightest)}" if brightest else ''
 
     # Iterate over all declination shards that overlap the search box
     dec_floors = np.arange(np.floor(min_dec), np.ceil(max_dec) + 1, 1)
-    gaia_id_str = str(gaia_id)
-
-    conn = sqlite3.connect(db_path)
+    conn = sqlite3.connect(os.environ.get('GAIADATABASEPATH', DEFAULT_DB_PATH))
     rows = []
-    for i in range(len(dec_floors) - 1):
-        shard = f"{int(dec_floors[i])}_{int(dec_floors[i + 1])}"
-        query = (
-            f"SELECT source_id, ra, dec, pmra, pmdec, j_m, teff_gspphot "
-            f"FROM '{shard}' "
-            f"WHERE dec BETWEEN {min_dec} AND {max_dec} "
-            f"AND {ra_condition} "
-            f"AND j_m IS NOT NULL "
-            f"AND dr2_source_id != ?"
-        )
+    for low, high in zip(dec_floors[:-1], dec_floors[1:]):
+        shard = f"{int(low)}_{int(high)}"
         try:
-            cursor = conn.execute(query, (gaia_id_str,))
-            rows.extend(cursor.fetchall())
+            rows.extend(conn.execute(f"SELECT source_id, ra, dec, pmra, pmdec, {mag}, teff_gspphot "
+                                     f"FROM '{shard}' WHERE {' AND '.join(conditions)} {limit}", parameters))
         except Exception as e:
+            _check_band_available(e, band)
             logging.warning(f"Local DB query error for shard {shard}: {e}")
     conn.close()
 
-    if not rows:
-        raise ValueError(
-            f"No comparison stars with J magnitudes found in local database "
-            f"for field RA={ra:.3f}, Dec={dec:.3f}"
-        )
-
-    # Propagate positions to current epoch
-    current_epoch = get_current_julian_year()
-    delta_t = current_epoch - GAIA_DR3_EPOCH
-
-    source_ids, ras, decs, j_mags, teffs = [], [], [], [], []
-    for source_id, r, d, pmra, pmdec, j_m, teff in rows:
-        try:
-            ra_corr, dec_corr = propagate_position(
-                r, d,
-                float(pmra)  if pmra  is not None else 0.0,
-                float(pmdec) if pmdec is not None else 0.0,
-                GAIA_DR3_EPOCH,
-                current_epoch
-            )
-        except Exception:
-            ra_corr, dec_corr = r, d
-        source_ids.append(source_id)
-        ras.append(ra_corr)
-        decs.append(dec_corr)
-        j_mags.append(float(j_m))
-        teffs.append(float(teff) if teff is not None else np.nan)
-
     table = Table()
-    table['source_id'] = source_ids
-    table['ra']        = ras
-    table['dec']       = decs
-    table['j_m']       = j_mags
-    table['teff_val']  = teffs
+    columns = list(zip(*rows)) if rows else [()] * 7
+    table['source_id'] = np.array(columns[0], dtype=np.int64)
+    for name, column in zip(('ra', 'dec', 'pmra', 'pmdec', 'mag', 'teff_val'), columns[1:]):
+        table[name] = np.array(column, dtype=float)  # None becomes NaN
+    table['ref_epoch'] = GAIA_DR3_EPOCH
+    if band == 'J':
+        table['j_m'] = table['mag']
+    table.sort('mag')
+    return table[:brightest] if brightest else table
 
-    # Sort by j_m ascending, matching archive query behaviour
-    table.sort('j_m')
-    return _drop_distant_stars(table, ra, dec, half_width, half_height)
+
+def _move_to_epoch(stars, epoch):
+    """Propagate the positions of stars in a table to an epoch (Julian year)."""
+    positions = [propagate_position(row['ra'], row['dec'], row['pmra'], row['pmdec'], row['ref_epoch'], epoch)
+                 for row in stars]
+    if positions:
+        stars['ra'], stars['dec'] = (list(column) for column in zip(*positions))
+    return stars
+
 
 def get_target_properties(gaia_id, config=None, use_local_db=True):
     """
@@ -550,12 +471,48 @@ def get_target_properties(gaia_id, config=None, use_local_db=True):
         return _get_target_properties_archive(gaia_id, config)
 
 
-def get_field_jmag(gaia_id, config, expansion_factor=1.0, use_local_db=True):
+def get_field_jmag(gaia_id, config, expansion_factor=1.0, use_local_db=True, max_mag=None):
     """
-    Dispatcher: retrieve field J magnitudes from the local database (default)
-    or the Gaia TAP archive.
+    Find the stars around a target that have a magnitude in the instrument's catalogue band.
+
+    Args:
+        gaia_id: Gaia DR2 source_id of the target star
+        config: Configuration dictionary
+        expansion_factor: Factor to expand FOV (1.0 = config FOV, >1.0 = larger)
+        use_local_db: Use the local database (default) rather than the Gaia TAP archive
+        max_mag: Faintest magnitude to return (default: no limit)
+
+    Returns:
+        Astropy Table with columns including source_id, ra, dec (at the current epoch), mag and
+        teff_val, sorted by magnitude. The target is not included.
     """
-    if use_local_db:
-        return get_field_jmag_local(gaia_id, config, expansion_factor)
-    else:
-        return _get_field_jmag_archive(gaia_id, config, expansion_factor)
+    target = get_target_properties(gaia_id, config, use_local_db)
+    ra, dec = propagate_to_now(target)
+    half_width = config['field_of_view']['width_arcmin'] / 60 * expansion_factor / 2.0
+    half_height = config['field_of_view']['height_arcmin'] / 60 * expansion_factor / 2.0
+
+    query = _query_local if use_local_db else _query_archive
+    stars = query(ra, dec, half_width, half_height, _band(config), exclude_id=gaia_id, max_mag=max_mag)
+    if len(stars) == 0:
+        raise ValueError(f"No comparison stars with {_band(config)} magnitudes found "
+                         f"for field RA={ra:.3f}, Dec={dec:.3f}")
+    return _drop_distant_stars(_move_to_epoch(stars, get_current_julian_year()), ra, dec, half_width, half_height)
+
+
+def get_bright_stars(ra, dec, half_width, half_height, band, brightest, epoch, use_local_db=True):
+    """
+    Find the brightest stars in a box on the sky.
+
+    Args:
+        ra, dec: Box centre (degrees)
+        half_width, half_height: Half-size of the box on the sky (degrees)
+        band: Catalogue band: 'J', 'G', 'BP' or 'RP'
+        brightest: Number of stars to return
+        epoch: Epoch to give positions at (Julian year)
+        use_local_db: Use the local database (default) rather than the Gaia TAP archive
+
+    Returns:
+        Astropy Table with columns including ra, dec, mag and teff_val, sorted by magnitude
+    """
+    query = _query_local if use_local_db else _query_archive
+    return _move_to_epoch(query(ra, dec, half_width, half_height, band, brightest=brightest), epoch)
