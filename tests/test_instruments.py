@@ -19,7 +19,7 @@ from pathlib import Path
 from unittest import mock
 
 import numpy as np
-from astropy.coordinates import SkyCoord
+from astropy.coordinates import EarthLocation, SkyCoord
 from astropy.io import fits
 from astropy.table import Table
 from astropy.wcs import WCS
@@ -35,6 +35,7 @@ import gaia_queries
 import image_analysis
 import instrument_profile
 import noise_model
+import observatories
 import optimization
 import precision_models
 import predict_target_precision
@@ -390,15 +391,120 @@ class TestFitsReader(GoibniuTestCase):
         self.assertNotIn('camera.well_depth_e', draft.doubts)
 
     def test_filters(self):
-        for name, curve in (('zYJ', 'zYJ'), ('I+z', 'I+z'), ("g'", 'g'), ('SDSS r', 'r'), ('ip', 'i'), ('Clear', 'clear')):
+        for name, curve in (('zYJ', 'zYJ'), ('I+z', 'I+z'), ("g'", 'g'), ('SDSS r', 'r'), ('ip', 'i'), ('Clear', 'clear'),
+                            ('r.MP9601', 'r'), ('HSC-i', 'i'), ('z#623', 'z'), ('r DECam SDSS c0002 6415.0 1480.0', 'r'),
+                            # Johnson-Cousins filters are not the same as the Sloan ones with the same letter
+                            ('R', 'Generic/Bessell.R'), ('I', 'Generic/Bessell.I'), ('V', 'Generic/Bessell.V'),
+                            ('R#642', 'Generic/Bessell.R'), ('Rc', 'Generic/Cousins.R')):
             with self.subTest(name):
-                self.assertEqual(self.read(standard_header(FILTER=name)).values.get('throughput.filter'), curve)
-        # zs is narrower than z, so must not be taken for it
-        for name in ('zs', 'Rc', 'Halpha'):
+                draft = self.read(standard_header(FILTER=name))
+                self.assertEqual(draft.values.get('throughput.filter'), curve)
+                self.assertEqual('throughput.filter' in draft.doubts, name != curve and curve != 'clear')
+        # zs is narrower than z, so must not be taken for it, and nor must VISTA's Z
+        for name in ('zs', 'Z', 'G', 'Halpha', 'NB_659', 'Luminance'):
             with self.subTest(name):
                 draft = self.read(standard_header(FILTER=name))
                 self.assertNotIn('throughput.filter', draft.values)
                 self.assertTrue(any(name in note for note in draft.notes))
+
+    def test_filter_wheels(self):
+        for cards, curve in ((dict(FILTER1='open1-6', FILTER2='r_G0303'), 'r'), (dict(FILTER='rp', FILTER1='air'), 'r'),
+                             (dict(FILTER1='Clear', FILTER2='Empty'), 'clear')):
+            with self.subTest(cards):
+                self.assertEqual(self.read(standard_header(**cards)).values.get('throughput.filter'), curve)
+
+    def test_units_in_comments(self):
+        for keyword, value, comment, setting, expected in (
+                ('DARKCUR', 3.6, 'Dark current (e-/pixel/hour)', 'camera.dark_current_e_per_s', 0.001),
+                ('DARKCUR', 3.6, '[electrons/s/pixel] Dark current', 'camera.dark_current_e_per_s', 3.6),
+                ('RDNOISE', 4.0, '[ADU] Read noise', 'camera.read_noise_e', 8.0),
+                ('RDNOISE', 4.0, 'Read noise (electrons)', 'camera.read_noise_e', 4.0)):
+            with self.subTest(comment):
+                header = standard_header(EGAIN=2.0)
+                header[keyword] = (value, comment)
+                self.assertAlmostEqual(self.read(header).values[setting], expected)
+        for comment, expected, doubted in (('[e-/ADU] Gain', 4.0, False), ('electrons per ADU', 4.0, False),
+                                           ('ADU/e-', 0.25, False), ('Gain', 4.0, True)):
+            with self.subTest(comment):
+                gain, _, doubt = fits_reader.read_gain(fits.Header([('GAIN', 4.0, comment)]))
+                self.assertAlmostEqual(gain, expected)
+                self.assertEqual(bool(doubt), doubted)
+
+    def test_camera_gain_settings_are_not_gains(self):
+        for cards in (dict(GAIN=100), dict(GAIN=0, SWCREATE='N.I.N.A. 3.1.2.9001 (x64)'),
+                      dict(GAIN=26, SWCREATE="N.I.N.A. 3.1.2.9001 (x64)")):
+            with self.subTest(cards):
+                self.assertIsNone(fits_reader.read_gain(fits.Header(cards))[0])
+        self.assertTrue(any('camera setting' in note for note in self.read(standard_header(GAIN=100)).notes))
+        self.assertEqual(fits_reader.read_gain(fits.Header(dict(GAIN=26, EGAIN=0.8, SWCREATE='N.I.N.A.')))[0], 0.8)
+
+    def test_several_amplifiers(self):
+        draft = self.read(standard_header(GAINA=4.0, GAINB=5.0, RDNOISEA=7.0, RDNOISEB=8.0, SATURATA=44000.0,
+                                          SATURATB=40000.0))
+        self.assertEqual(draft.values['camera.read_noise_e'], 7.5)
+        self.assertEqual(draft.values['camera.well_depth_e'], 4.5 * 40000)  # the first amplifier to saturate
+        self.assertEqual(fits_reader.read_gain(fits.Header(dict(GAIN=0.0, T_GAIN1=3.0, T_GAIN2=4.0)))[0], 3.5)
+
+    def test_binned_pixels(self):
+        # XPIXSZ includes the binning, and PIXSIZE1 does not
+        for cards in (dict(XPIXSZ=24.0), dict(PIXSIZE1=12.0), dict(XPIXSZ=24.0, PIXSIZE1=12.0), dict(CCDXPIXE=12e-6)):
+            for binning in (dict(XBINNING=2, YBINNING=2), dict(CCDSUM='2 2')):
+                with self.subTest(cards | binning):
+                    scale, _ = fits_reader.read_pixel_scale(fits.Header(dict(FOCALLEN=8000.0, **cards, **binning)))
+                    self.assertAlmostEqual(scale, 0.6188, places=4)
+        # A header can also give the scale before binning
+        self.assertNotIn(MATRIX, self.read(standard_header(self.matrix, PIXSCALE=0.25, CCDSUM='2 2')).doubts)
+        self.assertIn(MATRIX, self.read(standard_header(self.matrix, PIXSCALE=0.25)).doubts)
+
+    def test_orientation_that_was_not_measured(self):
+        # Raw images can have a solution from where the telescope was told to point
+        for rotation in (0, 90, 180, 270):
+            self.assertIn(MATRIX, self.read(standard_header(matrix_from_angles(0.5, rotation, False))).doubts)
+        self.assertNotIn(MATRIX, self.read(standard_header(matrix_from_angles(0.5, 0.2, False))).doubts)
+        # SPECULOOS marks these axes as pixels, although the matrix is in degrees
+        (a, b), (c, d) = matrix_from_angles(0.3094, 179.4, True)
+        cards = dict(CTYPE1='PIXEL', CTYPE2='PIXEL', PC1_1=a, PC1_2=b, PC2_1=c, PC2_2=d, XPIXSZ=12.0)
+        draft = self.read(standard_header(**cards, FOCALLEN=8000.0))
+        np.testing.assert_allclose(describe_matrix(draft.values[MATRIX]), (0.3094, 179.4, True), atol=1e-3)
+        self.assertIn(MATRIX, draft.doubts)
+        self.assertNotIn(MATRIX, self.read(standard_header(**cards, FOCALLEN=4000.0)).values)
+
+    def test_broken_distortion_terms(self):
+        # Without its PV keywords, this kind of solution puts every pixel in the same place
+        self.assertNotIn(MATRIX, self.read(standard_header(self.matrix, CTYPE1='RA---TPV', CTYPE2='DEC--TPV',
+                                                           PV1_0=0.0, PV1_1=0.0, PV2_0=0.0, PV2_1=0.0)).values)
+
+    def test_trimmed_images(self):
+        # DATASEC is not always updated when an image is trimmed
+        notes = self.read(standard_header(DATASEC='[1:850,1:500]', TRIMSEC='[1:900,1:500]')).notes
+        self.assertFalse(any('see the sky' in note for note in notes))
+
+    def test_known_telescopes(self):
+        for cards, diameter, obstruction in (
+                (dict(TELID='1m0a'), 1.0, None), (dict(TELID='0m4c', INSTRUME='sq35'), 0.35, 0.196),
+                (dict(TELID='0m4a', INSTRUME='kb26'), 0.4, None), (dict(TELESCOP='ESO-NTT'), 3.58, 0.875),
+                (dict(TELESCOP='ESO-VLT-U4'), 8.2, 0.94), (dict(TELESCOP='CTIO 4.0-m telescope'), 4.0, None),
+                (dict(TELESCOP='1m0-06'), None, None), (dict(TELESCOP='Planewave CDK24'), None, None),
+                (dict(FOCALLEN=800.0, FOCRATIO=4.0), 0.2, None)):
+            with self.subTest(cards):
+                values = self.read(standard_header(**cards)).values
+                self.assertEqual(values.get('telescope.primary_diameter_m'), diameter)
+                self.assertEqual(values.get('telescope.secondary_diameter_m'), obstruction)
+
+    def test_altitude_from_position(self):
+        sites = {'La Silla Observatory': (-29.257, -70.73, 2347.0), 'greenwich': (51.477, 0.0, 46.0)}
+        def of_site(name):
+            return EarthLocation.from_geodetic(sites[name][1], sites[name][0], sites[name][2])
+        with mock.patch.object(observatories.EarthLocation, 'get_site_names', return_value=[*sites, '']), \
+                mock.patch.object(observatories.EarthLocation, 'of_site', side_effect=of_site):
+            for cards, expected in ((dict(SITELAT='-29 15 25', SITELONG='-70 43 48'), 2347),
+                                    (dict(SITELAT=-29.257, SITELONG=289.27), 2347), (dict(OBSERVAT='greenwich'), 46),
+                                    (dict(SITELAT=-33.0, SITELONG=-70.73), None), (dict(OBSERVAT='my garden'), None),
+                                    (dict(OBSERVAT='greenwich', SITEELEV=60.0), 60)):
+                with self.subTest(cards):
+                    self.assertEqual(self.read(standard_header(**cards)).values.get('telescope.altitude_m'), expected)
+        with mock.patch.object(observatories.EarthLocation, 'get_site_names', side_effect=OSError('offline')):
+            self.assertNotIn('telescope.altitude_m', self.read(standard_header(OBSERVAT='greenwich')).values)
 
     def test_central_obstruction_from_collecting_area(self):
         area = np.pi / 4 * (1000.0 ** 2 - 280.0 ** 2)
@@ -412,6 +518,80 @@ class TestFitsReader(GoibniuTestCase):
         notes = ' '.join(self.read(standard_header(XBINNING=2, YBINNING=2, DATASEC='[51:900,1:500]')).notes)
         self.assertIn('binned 2x2', notes)
         self.assertIn('850x500', notes)
+
+
+class TestRealHeaders(GoibniuTestCase):
+    """
+    Headers from well-used observatories, cameras and software.
+
+    tests/data/headers.json holds only the keywords that describe the instrument. They are from the
+    public Las Cumbres and ESO archives, astro_metadata_translator (CTIO, CFHT and Subaru), and
+    SPECULOOS (MaxIm DL, Astra and Voyager, whose pointings have been replaced).
+    """
+    # Name: (scale, diameter, obstruction, altitude, read noise, dark current, saturation in electrons, filter)
+    expected = {
+        'LCO 2 m': (0.267, 2.0, None, 3051, 12.65, None, 120320, 'LasCumbres/LasCumbres.SDSS_rp'),
+        'LCO 2 m raw': (0.267, 2.0, None, 3051, 12.65, None, 120320, 'LasCumbres/LasCumbres.SDSS_rp'),
+        'LCO 1 m': (0.390, 1.0, None, 2030, 8.0, None, 127600, 'LasCumbres/LasCumbres.SDSS_rp'),
+        'LCO 1 m raw': (0.389, 1.0, None, 2030, 8.0, None, None, 'LasCumbres/LasCumbres.SDSS_rp'),
+        'LCO 0.35 m': (0.736, 0.35, 0.196, 2042, 3.15, 0.01, 46800, 'LasCumbres/LasCumbres.SDSS_rp'),
+        'LCO 0.4 m': (0.573, 0.4, None, 2201, 14.5, None, 102400, 'LasCumbres/LasCumbres.SDSS_rp'),
+        'ESO EFOSC': (0.241, 3.58, 0.875, 2377, 7.8, None, None, 'z'),
+        'ESO FORS2': (0.252, 8.2, 0.94, 2648, 3.6, None, None, 'Generic/Bessell.I'),
+        'ESO HAWKI': (0.106, 8.2, 0.94, 2648, None, None, 25000, None),
+        'ESO OMEGACAM': (0.213, 2.61, 0.938, 2648, None, None, None, None),
+        'ESO SOFI': (0.288, 3.58, 0.875, 2377, None, None, None, None),
+        'ESO VIMOS': (0.205, 8.2, 0.94, 2648, 3.53, None, None, 'Generic/Bessell.R'),
+        'ESO VIRCAM': (0.337, 4.1, 1.24, 2530, None, None, None, None),
+        'ESO WFI': (None, None, None, None, None, None, None, None),
+        'ESO SPECULOOS1': (0.345, 1.0, None, 2495, None, None, None, 'r'),
+        'CTIO DECam': (0.263, 4.0, None, 2215, 7.098, None, 194586, None),
+        'CFHT MegaCam': (0.187, 3.6, None, None, 4.0, 3.2 / 3600, 106167, 'i'),
+        'Subaru HSC': (0.170, None, None, None, None, None, None, 'r'),
+        'MaxIm DL and ACP': (0.348, 1.0, None, 2390, None, None, None, 'I+z'),
+        'Astra': (0.309, 1.0, None, 2497, None, None, None, 'zYJ'),
+        'Voyager': (0.699, None, None, None, None, None, None, 'r'),
+    }
+
+    def read(self, cards):
+        header = fits.Header()
+        for keyword, (value, comment) in cards.items():
+            header[f'HIERARCH {keyword}' if len(keyword) > 8 else keyword] = (value, comment)
+        with mock.patch.object(fits_reader, 'site_altitude', return_value=(None, None)):  # needs the internet
+            return fits_reader.read_header(header)
+
+    def test_documented_headers(self):
+        """Headers made from the documentation of N.I.N.A. and the source code of INDI, which KStars uses."""
+        nina = dict(GAIN=100, OFFSET=50, EGAIN=0.25, XPIXSZ=7.52, YPIXSZ=7.52, XBINNING=2, YBINNING=2, FOCALLEN=1200.0,
+                    FOCRATIO=6.0, SITEELEV=250.0, FILTER='V', SWCREATE='N.I.N.A. 3.1.2.9001 (x64)')
+        indi = dict(GAIN=100.0, PIXSIZE1=3.76, XPIXSZ=7.52, XBINNING=2, YBINNING=2, FOCALLEN=1200.0, APTDIA=200.0,
+                    SCALE=1.2926, FILTER='V')
+        for name, cards in (('N.I.N.A.', nina), ('INDI', indi)):
+            with self.subTest(name):
+                header = standard_header(NAXIS1=900, NAXIS2=500, **cards)
+                with mock.patch.object(fits_reader, 'site_altitude', return_value=(None, None)):
+                    values = fits_reader.read_header(header).values
+                self.assertAlmostEqual(values['detector.pixel_scale_arcsec'], 1.2926, places=3)
+                self.assertEqual(values['telescope.primary_diameter_m'], 0.2)
+                self.assertEqual(values['throughput.filter'], 'Generic/Bessell.V')
+                self.assertEqual(fits_reader.read_gain(header)[0], cards.get('EGAIN'))
+
+    def test_every_header(self):
+        headers = json.loads((Path(__file__).parent / 'data' / 'headers.json').read_text())
+        self.assertEqual(set(headers), set(self.expected))
+        names = ('telescope.primary_diameter_m', 'telescope.secondary_diameter_m', 'telescope.altitude_m',
+                 'camera.read_noise_e', 'camera.dark_current_e_per_s', 'camera.well_depth_e', 'throughput.filter')
+        for name, (scale, *expected) in self.expected.items():
+            with self.subTest(name):
+                values = self.read(headers[name]).values
+                found = describe_matrix(values[MATRIX])[0] if MATRIX in values else \
+                    values.get('detector.pixel_scale_arcsec')
+                for label, value, wanted in zip(('scale', *names), (found, *map(values.get, names)), (scale, *expected)):
+                    if isinstance(wanted, float) or (isinstance(wanted, int) and value is not None):
+                        self.assertIsNotNone(value, label)
+                        self.assertAlmostEqual(value / wanted, 1, delta=0.005, msg=label)
+                    else:
+                        self.assertEqual(value, wanted, label)
 
 
 class TestAnyOrientation(InstrumentTestCase):
@@ -858,6 +1038,21 @@ class TestCurves(GoibniuTestCase):
             for name in noise_model.supplied_curves(kind):
                 with self.subTest(name):
                     noise_model.read_curve(noise_model.find_curve(name, kind))
+
+    def test_downloaded_filters(self):
+        table = Table({'Wavelength': [8000.0, 8500.0, 9000.0], 'Transmission': [-0.001, 0.9, 0.1]})
+        table['Wavelength'].unit = 'AA'
+        with mock.patch.object(noise_model, 'CURVES_DIR', self.dir):
+            with mock.patch('astroquery.svo_fps.SvoFps.get_transmission_data', return_value=table) as download:
+                for _ in range(2):
+                    path = noise_model.find_curve('LasCumbres/LasCumbres.PS_z', 'filters')
+                np.testing.assert_allclose(noise_model.read_curve(path), [[0.8, 0], [0.85, 0.9], [0.9, 0.1]])
+                download.assert_called_once()  # and kept after that
+            with mock.patch('astroquery.svo_fps.SvoFps.get_transmission_data', side_effect=IndexError('No filter')):
+                with self.assertRaisesRegex(FileNotFoundError, 'Nowhere/Nothing.x.*No filter'):
+                    noise_model.find_curve('Nowhere/Nothing.x', 'filters')
+                with self.assertRaisesRegex(FileNotFoundError, 'No throughput curve'):
+                    noise_model.find_curve('Nowhere/Nothing.x', 'systems')
 
     def test_suggested_band(self):
         for name, band in (('g', 'BP'), ('r', 'G'), ('i', 'RP'), ('I+z', 'RP'), ('J', 'J'), ('zYJ', 'J')):

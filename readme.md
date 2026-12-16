@@ -42,6 +42,7 @@ goibniu/
 │   ├── setup_instrument.py              # Describes a new instrument
 │   ├── instrument_profile.py            # Instrument settings, their limits and checks
 │   ├── fits_reader.py                   # Reads instrument settings from FITS headers
+│   ├── observatories.py                 # Recognises telescopes and sites from their headers
 │   ├── image_analysis.py                # Plate solving, star widths and throughput from an image
 │   ├── precision_models.py              # Choice of precision model
 │   ├── noise_model.py                   # Precision from mphot
@@ -172,7 +173,8 @@ Both ways ask about anything missing or doubtful. For scripts, `--yes` asks noth
 | The image has | What happens |
 |---|---|
 | Everything in its header | The settings are shown for you to confirm |
-| Keywords under other names or in other units | Common alternatives are recognised |
+| Keywords under other names or in other units | Common alternatives are recognised, including units given in a keyword's comment |
+| No telescope size or altitude | They are filled in for Las Cumbres and ESO telescopes, or any site that astropy knows |
 | No plate solution, or one that disagrees with the optics | It is plate-solved with Gaia, if the position and pixel scale are known |
 | No seeing | It is measured from the stars, and used to suggest an aperture |
 | No throughput calibration | The brightness of stars is compared with predictions, to correct a guessed throughput or reveal a wrong gain |
@@ -180,6 +182,19 @@ Both ways ask about anything missing or doubtful. For scripts, `--yes` asks noth
 Use a dark-subtracted image with plenty of unsaturated stars, taken with the binning and windowing you will observe with. Some things are never in a header: give the bad pixel map with `--bad-pixel-map`.
 
 Each value's origin is saved in the profile under `sources`, with any that nobody has confirmed.
+
+Real headers from these are part of the tests:
+
+| Source | Usually still missing for `mphot` |
+|---|---|
+| Las Cumbres 0.35 m, 0.4 m, 1 m and 2 m, raw and processed (BANZAI) | Obstruction (except 0.35 m), dark current. Raw 1 m images also have no gain |
+| ESO: EFOSC2, FORS2, HAWK-I, OmegaCAM, SOFI, VIMOS, VIRCAM, WFI, SPECULOOS | Saturation level, dark current |
+| CTIO DECam, CFHT MegaCam, Subaru HSC | Obstruction, and the exact filter curve |
+| MaxIm DL, ACP, Astra and Voyager | Read noise, dark current and saturation level |
+
+N.I.N.A. and INDI (KStars) headers are supported from their documentation, but have not been tested with real files. No header gives the throughput or the time between exposures.
+
+Images from cameras with several chips need `--extension`, as each chip is a separate instrument to goibniu. Filters are not always what their names suggest: `R` and `r` are different filters, and `zs` is narrower than `z`. If goibniu does not know yours, give a CSV file, or its name in the [SVO Filter Profile Service](http://svo2.cab.inta-csic.es/theory/fps), e.g. `--set throughput.filter=Paranal/HAWKI.Ks`. Use a curve for the filter alone, as some there include the detector.
 
 ### Orientation
 
@@ -199,7 +214,338 @@ Goibniu assumes that the detector always has the same orientation. If your mount
 
 `mphot` is used for SPIRIT too. `--precision spirit_tree` gives the Decision Tree's results, as in versions before December 2026.
 
-mphot predicts random noise only. Slow systematic errors are not included, so real light curves are usually noisier. `tools/check_noise_model.py` compares the predictions with SPECULOOS light curves.
+### Using the predicted precision
+
+Goibniu does not decide whether a precision is good enough. That depends on what you are observing, so judge it yourself, and compare some predictions with your own light curves.
+
+**Trust comparisons more than absolute values:**
+
+- **One position with another** is the most reliable comparison, as it is the same star on the same night with different comparison stars.
+- **One field with another** is reliable if the predictions differ clearly. Conditions change from night to night, so small differences mean little.
+- **The precision itself** depends on how well the profile matches your instrument. Expect real noise to be higher than predicted.
+
+The comparisons hardly depend on the details of the instrument. In predictions for 45 fields, halving or doubling the throughput or read noise changed the precision by up to 40%, but the position chosen was never more than 3% worse than the best one. So a profile with approximate values is still useful for choosing positions and fields.
+
+Absolute values need a profile that matches your instrument. They also leave out slow trends from the atmosphere, the detector and the star itself. To check them, compare with real light curves (`tools/check_noise_model.py` does this for SPECULOOS pipeline files), and adjust `throughput.scale` if stars are fainter than predicted. The `setup_instrument.py` program offers to do this from an image.
+
+`--precision spirit_tree` should not be used for bright targets, as it is not reliable for them.
+
+### Throughput
+
+Give the throughput of the mirrors, lenses and detector as the name of a supplied curve, a CSV file (wavelength in microns, fraction), or a single number. A single number is a poor approximation for filters that let through light beyond 1 micron, where CCD and CMOS detectors see little. The supplied curves are from mphot (MIT licence).
+
+## Configuration File
+
+`configs/config.json` controls detector parameters, bad pixel map source, and analysis settings for SPIRIT. Its settings replace those in `instruments/spirit.json`, which also has the telescope, camera and throughput that mphot needs. Any of those can be changed here too, e.g. `"conditions": {"seeing_arcsec": 1.5}`.
+
+With `--instrument`, or `"instrument": "NAME"` in this file, only `runs_dir`, `use_local_db` and `teff_fallback` are used, and everything else comes from the profile.
+
+```json
+{
+  "use_latest_BPM": true,
+  "reference_image": "spirit.fits",
+  "detector": {
+    "bad_pixel_map_path": "1_BadPixelMap.fits",
+    "edge_padding_pixels": 10
+  },
+  "aperture": {
+    "radius_pixels": 15
+  },
+  "optimization": {
+    "grid_spacing_pixels": 3
+  },
+  "comparison_star_limits": {
+    "fainter_limit": 4.2,
+    "brighter_limit": -0.6
+  },
+  "j_to_zyj_conversion": {
+    "slope": 0.9159,
+    "intercept": 0.122
+  },
+  "quadratic_fit_coefficients": [0.03799352, -0.72984788, 0.36124136]
+}
+```
+
+**Note:** `reference_image` and `bad_pixel_map_path` should be filenames only (not full paths). The code automatically looks in `ref_images/` and `BPMs/` directories.
+
+## Credentials Setup (Optional)
+
+For automatic BPM download from the server, create `src/credentials.py`:
+```python
+# src/credentials.py
+SFTP_HOST = "your.server.here"
+SFTP_USERNAME = "your_username"
+SFTP_BASE_PATH = "/path/to/pipeline/output"
+SFTP_TELESCOPE = "telescope_name"
+```
+
+Add to `.gitignore`:
+```
+src/credentials.py
+```
+
+If credentials are not provided, the tool will use the most recent BPM from the `BPMs/` directory.
+
+
+---
+
+## Decision Tree Summary
+```
+Command-line --download-bpm specified?
+├─ Yes → Use command-line value
+└─ No → Use config['use_latest_BPM']
+
+use_latest_BPM == True?
+├─ Yes → Credentials available?
+│   ├─ Yes → Download attempt
+│   │   ├─ Success → Use downloaded BPM ✓
+│   │   └─ Fail → Continue to fallback
+│   └─ No → Continue to fallback
+└─ No → config['detector']['bad_pixel_map_path'] exists?
+    ├─ Yes → Use that path ✓
+    └─ No → Continue to fallback
+
+Fallback: Find local BPM
+├─ Dated BPMs exist? → Use most recent ✓
+├─ Any .fits files exist? → Use first one ✓
+└─ No files found → ERROR ✗
+
+```
+## Outputs
+
+### Single Target Mode
+Creates directory: `runs/{gaia_id}_{YYYYMMDD}/`
+
+**1. Optimization Results JSON** (`optimization_{gaia_id}.json`)
+```json
+{
+  "gaia_id": 1234567890,
+  "status": "SUCCESS",
+  "timestamp": "2025-01-20T14:30:45.123456",
+  "optimal_x": 512.0,
+  "optimal_y": 640.0,
+  "detector_center_ra": 123.456789,
+  "detector_center_dec": -45.678901,
+  "target_ra": 123.456000,
+  "target_dec": -45.677000,
+  "target_offset_x": 14.0,
+  "target_offset_y": -20.0,
+  "target_offset_ra_arcsec": -4.81,
+  "target_offset_dec_arcsec": 6.45,
+  "precision": 0.001234,
+  "n_comparison_stars": 5,
+  "combined_mag": 12.34,
+  "target_jmag": 10.5,
+  "target_zyj": 10.6,
+  "target_teff": 3500.0,
+  "distance_to_hazard": 25.3,
+  "reference_image": "spirit.fits",
+  "bad_pixel_map": "1_BadPixelMap_20251020.fits",
+  "processing_time_seconds": 45.2,
+  "error_message": ""
+}
+```
+
+**2. Precision Map FITS** (`precision_map_{gaia_id}_{ref}_{bpm}.fits`)
+- 2D FITS image showing predicted precision at each detector position
+- Grid spacing matches `grid_spacing_pixels` setting
+- NaN values indicate invalid positions (bad pixels, no comparison stars, edge violations)
+
+**3. Precision Map PNG** (`precision_map_{gaia_id}_{ref}_{bpm}.png`)
+- Colormap visualization of precision across detector
+- Red regions: invalid positions
+- Colorbar: valid precision values (lower = better)
+- Black dashed box: edge padding boundary
+- Black X: optimal position
+
+**4. Optimization Visualization PNG** (`optimization_viz_{gaia_id}_{ref}_{bpm}.png`)
+- DSS2 Red sky survey background image
+- Red star + circle: target with aperture
+- Blue stars + circles: comparison stars with apertures and Gaia IDs
+- Green dashed box: detector field of view at optimal position
+- Green X: detector center position
+- RA/Dec axes for absolute positioning
+
+The directory name also has any `--instrument`, `--precision` and `--rotate` options. The JSON file also has the instrument, precision model, catalogue band, target magnitude in that band and the comparison stars' Gaia IDs, plus the exposure time and sources of noise for `mphot`. `precision` is `null` for `ranking`, and `target_zyj` is `null` for instruments other than SPIRIT.
+
+### Batch Processing Mode
+Creates directory: `runs/batch_{YYYYMMDD}/`
+
+**1. Batch Metadata JSON** (`batch_metadata.json`)
+
+Records batch configuration for consistency when resuming:
+```json
+{
+  "batch_date": "20250120",
+  "created_timestamp": "2025-01-20T14:30:45.123456",
+  "target_list": "targets.txt",
+  "bad_pixel_map": "1_BadPixelMap_20250119.fits",
+  "reference_image": "spirit.fits",
+  "aperture_radius": 15,
+  "grid_spacing": 3,
+  "edge_padding": 10,
+  "detector_width": 1024,
+  "detector_height": 1280
+}
+```
+
+**2. Batch Summary CSV** (`batch_summary_{YYYYMMDD}.csv`)
+
+Consolidated results for all targets with columns:
+- `gaia_id` - Gaia DR2 source ID
+- `status` - SUCCESS or FAILED
+- `timestamp` - ISO format timestamp
+- `target_ra`, `target_dec` - Target sky coordinates (degrees)
+- `optimal_x`, `optimal_y` - Optimal detector position (pixels)
+- `detector_center_ra`, `detector_center_dec` - Detector center coordinates (degrees)
+- `target_offset_x`, `target_offset_y` - Offset from detector center (pixels)
+- `target_offset_ra_arcsec`, `target_offset_dec_arcsec` - Offset of the target from the detector center, east and north (arcseconds on the sky, not a difference in RA coordinate)
+- `precision` - Predicted photometric precision
+- `n_comparison_stars` - Number of usable comparison stars
+- `combined_mag` - Combined magnitude of comparison stars
+- `target_jmag` - Target J-band magnitude
+- `target_zyj` - Target zYJ filter magnitude
+- `target_teff` - Target effective temperature (K)
+- `distance_to_hazard` - Distance to nearest bad pixel or edge (pixels)
+- `reference_image` - Reference FITS file used
+- `bad_pixel_map` - Bad pixel map file used
+- `processing_time_seconds` - Processing time per target
+- `error_message` - Error description (if failed)
+- `instrument`, `precision_model`, `band`, `target_mag`, `exposure_time_s`, `bin_minutes`, `rotate_deg` - Settings used, and the exposure time that mphot chose
+
+**3. Individual Target Directories** (`{gaia_id}_{YYYYMMDD}/`)
+
+Same outputs as single target mode for each successfully processed target.
+
+## Resuming Interrupted Batches
+
+Batch processing can be interrupted by network failures, connection drops, or other issues. The resume feature allows you to continue where you left off without reprocessing successful targets.
+
+### How Resume Works
+
+1. **Automatic State Tracking**: Each batch creates a `batch_metadata.json` file recording:
+   - Bad pixel map used
+   - Reference image
+   - Critical parameters (aperture, grid spacing, edge padding, detector size)
+
+2. **Consistency Validation**: When resuming, the code verifies that current parameters match the original batch. This prevents mixing results from different configurations.
+
+3. **Progress Detection**: Reads `batch_summary_{YYYYMMDD}.csv` to identify:
+   - `SUCCESS` targets (skip by default)
+   - `FAILED` targets (retry by default)
+
+4. **Appends Results**: New results are appended to the existing CSV, maintaining a complete record.
+
+### Resume Examples
+
+**Basic resume (retry failed targets):**
+```bash
+# Original batch started on Jan 20, interrupted
+python src/predict_target_precision.py --batch targets.txt --optimize --save --viz
+
+# Resume on Jan 21 or later
+python src/predict_target_precision.py --batch targets.txt --resume 20250120 --optimize --save --viz
+```
+
+**Skip failed targets:**
+```bash
+# Don't retry targets that failed previously
+python src/predict_target_precision.py --batch targets.txt --resume 20250120 --skip-failed --optimize
+```
+
+**Override configuration validation:**
+```bash
+# Force resume even if parameters changed (not recommended)
+python src/predict_target_precision.py --batch targets.txt --resume 20250120 --force-config --optimize
+```
+
+### Resume Validation
+
+The code validates that critical parameters match between original and resumed runs:
+- Aperture radius
+- Grid spacing
+- Edge padding
+- Detector dimensions
+- Instrument settings and precision model
+
+Batches started before SPIRIT moved to mphot have precisions from the Decision Tree, so they cannot be resumed with mphot. Start a new batch instead.
+
+**If parameters differ**, the code will error with a message like:
+```
+ERROR: Configuration mismatch detected:
+  - Aperture radius: 10 vs 15
+  - Grid spacing: 5 vs 3
+
+Cannot resume batch with different parameters.
+Use --force-config to override (not recommended).
+```
+
+**Why this matters:** Mixing results from different grid spacings or aperture sizes would make the batch summary CSV inconsistent and scientifically invalid.
+
+### Bad Pixel Map Consistency
+
+When resuming, the code **always uses the original bad pixel map** from the initial run, even if:
+- `use_latest_BPM: true` in config
+- A newer BPM is available on the server
+- You're resuming days later
+
+This ensures all targets in a batch use identical bad pixel maps for consistency.
+
+## Bad Pixel Map Management
+
+### Automatic Download from Server
+
+When `use_latest_BPM: true` in config:
+
+1. Connects to server via SSH using stored keys
+2. Searches for latest bad pixel map:
+   - Checks `{base_path}/v2/{telescope}/output/{YYYYMMDD}/reduction/1_BadPixelMap.fits`
+   - Tries v2, then v3 for each date
+   - Goes back in time from yesterday to cutoff date (default: 2021-01-01)
+3. Downloads to `BPMs/1_BadPixelMap_{YYYYMMDD}.fits`
+4. Falls back to `bad_pixel_map_path` if download fails
+
+**Requirements:**
+- SSH key authentication already set up for the server
+- `paramiko` Python package installed
+- Credentials configured in `src/credentials.py`
+
+### Manual Bad Pixel Map
+
+When `use_latest_BPM: false`:
+- Uses file specified in `detector.bad_pixel_map_path`
+- File should be in `BPMs/` directory
+- FITS format: 0 = good pixel, 1 = bad pixel
+
+## Algorithm Details
+
+### Position Optimization
+
+1. **Query Expansion**: Queries Gaia for a field ~2× detector size to ensure all potential comparison stars are captured regardless of target placement
+
+2. **Parallel Grid Search**: Tests target positions at regular intervals (`grid_spacing_pixels`) across the detector within valid bounds (accounting for `edge_padding_pixels` and `aperture.radius_pixels`)
+   - Uses all available CPU cores via `joblib` parallelization
+   - Each worker independently tests one detector position
+   - Typical speedup: 4-8× on multi-core systems
+
+3. **Position Validation**: For each tested position:
+   - Checks target aperture for bad pixel contamination
+   - Projects comparison stars to detector coordinates
+   - Filters comparison stars by:
+     - Magnitude range relative to target
+     - Position on detector (fully within bounds)
+     - Clean apertures (no bad pixels)
+   - Calculates precision using mphot
+
+4. **Selection**: Chooses position with:
+   - Best (minimum) predicted precision
+   - If tied (within 1%): maximum distance to nearest hazard (bad pixels or edges)
+
+### Pointing
+
+To put the target on the optimal pixel, point the detector center at `detector_center_ra`, `detector_center_dec`. This works at any declination. The calculation assumes the detector keeps the same angle to north, wherever the telescope points, as in the reference image.
+
+`target_offset_ra_arcsec` is an angle on the sky. The difference in RA coordinate is larger by about 1/cos(Dec), and that approximation fails close to the poles, so use the detector center there. Within about a detector's width of a pole, some detector positions cannot be reached at all and are skipped.
 
 ### Precision Prediction
 

@@ -10,7 +10,9 @@ import contextlib
 import hashlib
 import io
 import logging
+import re
 import shutil
+import warnings
 import tempfile
 from pathlib import Path
 
@@ -66,13 +68,55 @@ def supplied_curves(kind):
     return sorted(path.stem for path in (CURVES_DIR / kind).glob('*.csv') if path.stem != '2mass_j')
 
 
+# Names of filters in the SVO Filter Profile Service, such as LasCumbres/LasCumbres.PS_z
+SVO_NAME = re.compile(r'[\w\-+]+/[\w\-+]+\.[\w\-+.]+')
+
+
+def download_filter(name):
+    """
+    Download a filter curve from the SVO Filter Profile Service, and keep it with the supplied curves.
+
+    Curves there can be for the filter alone, or include the detector, telescope or atmosphere. Names
+    ending in _filter, and the LasCumbres and Generic ones, are for the filter alone.
+
+    Args:
+        name: Name in the service, such as LasCumbres/LasCumbres.PS_z
+
+    Returns:
+        Path to the file
+
+    Raises:
+        FileNotFoundError: If there is no such filter, or it could not be downloaded
+    """
+    path = CURVES_DIR / 'filters' / 'svo' / f"{name.replace('/', '_')}.csv"
+    if path.is_file():
+        return path
+    from astroquery.svo_fps import SvoFps
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter('ignore')
+            table = SvoFps.get_transmission_data(name)
+        wavelength = np.asarray(table['Wavelength'].to('um'), dtype=float)
+        curve = np.column_stack([wavelength, np.clip(np.asarray(table['Transmission'], dtype=float), 0, None)])
+        if len(curve) < 2:
+            raise ValueError('the curve is empty')
+    except Exception as error:  # astroquery raises many kinds of error for unknown names and lost connections
+        raise FileNotFoundError(f"Could not get the filter '{name}' from the SVO Filter Profile Service "
+                                f"(http://svo2.cab.inta-csic.es/theory/fps): {error}") from error
+    path.parent.mkdir(parents=True, exist_ok=True)
+    np.savetxt(path, curve, delimiter=',', fmt='%.8g')
+    logger.info(f"Downloaded the filter curve {name}")
+    return path
+
+
 def find_curve(name, kind):
     """
     Find a throughput curve.
 
     Args:
         name: Path to a CSV file (wavelength in microns, fraction transmitted), or the name of
-              one supplied with goibniu
+              one supplied with goibniu. Filters can also be named as in the SVO Filter Profile
+              Service, such as LasCumbres/LasCumbres.PS_z, and are downloaded the first time.
         kind: 'filters' or 'systems', the folder of supplied curves to look in
 
     Returns:
@@ -82,6 +126,8 @@ def find_curve(name, kind):
     for path in (Path(name).expanduser(), supplied / str(name), supplied / f'{name}.csv'):
         if path.is_file():
             return path
+    if kind == 'filters' and SVO_NAME.fullmatch(str(name)):
+        return download_filter(str(name))
     raise FileNotFoundError(f"No throughput curve called '{name}'. Supplied {kind}: {', '.join(supplied_curves(kind))}. "
                             f"You can also give the path to a CSV file.")
 

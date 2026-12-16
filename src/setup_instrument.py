@@ -88,7 +88,7 @@ def check_value(name, text, draft):
         except FileNotFoundError as error:
             raise ValueError(str(error)) from error
         # Keep the names of supplied curves, so the profile works on other computers
-        return value if path.parent.parent == noise_model.CURVES_DIR else str(path.resolve())
+        return value if path.is_relative_to(noise_model.CURVES_DIR) else str(path.resolve())
 
     if name == 'detector.bad_pixel_map' and value != SPECULOOS_SERVER:
         path = Path(value).expanduser()
@@ -458,6 +458,7 @@ def build_profile(name, fits_path=None, extension=None, settings=(), position=No
         image = Image(data, header, wcs if wcs is not None and fits_reader.has_ra_dec_axes(wcs) else None)
         draft = fits_reader.read_header(header)
     apply_settings(draft, settings)
+    _check_filter_is_available(draft)
     if 'throughput.filter' in draft.values:
         draft.notes = [note for note in draft.notes if not note.startswith(fits_reader.UNKNOWN_FILTER)]
 
@@ -503,6 +504,18 @@ def build_profile(name, fits_path=None, extension=None, settings=(), position=No
         draft.notes.append("The precision will not be predicted, because these are missing: "
                            + ', '.join(spec.name for spec in missing))
     return draft
+
+
+def _check_filter_is_available(draft):
+    """Drop a filter recognised from a header if its curve cannot be downloaded."""
+    curve = draft.values.get('throughput.filter')
+    if curve is None:
+        return
+    try:
+        noise_model.find_curve(curve, 'filters')
+    except FileNotFoundError as error:
+        draft.drop('throughput.filter')
+        draft.notes.append(f"{error}. Try again when you are online, or give a CSV file of its transmission.")
 
 
 def _choose_model(draft, ask):

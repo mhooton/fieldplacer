@@ -17,3 +17,4 @@ runs/*
 target_lists/*
 !target_lists/ml_40pc_trunc.txt
 .mphot_cache/
+instruments/curves/filters/svo/

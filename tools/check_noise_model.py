@@ -37,6 +37,9 @@ from setup_instrument import use_local_database
 
 APERTURE = 'FLUX_5'  # twice the core radius, which loses little light
 N_COMPARISON = 10
+# Stars are chosen by how full their brightest pixel should be, not only by how full it was. Otherwise the
+# brightest stars used would be the ones that were faint or blurred because of bad conditions.
+LARGEST_FILL = 0.6
 
 
 def typical(table, name, default=None):
@@ -108,15 +111,16 @@ def check_night(path, config, gain):
     for star in np.argsort(np.nan_to_num(np.nanmedian(flux, axis=1))):
         brightest[str(catalogue['GAIA_DR2_ID'][star]).strip()] = star
     first = np.isin(np.arange(len(flux)), list(brightest.values()))
+    rates = model.rates(mags, teffs)
+    expected_fill = exposure / model.saturation_time(rates)
     usable = np.flatnonzero(first & np.isfinite(mags) & (np.nanmean(flux > 0, axis=1) > 0.95) &
-                            (peak * gain < 0.9 * config['camera']['well_depth_e']))
+                            (expected_fill < LARGEST_FILL) & (peak * gain < 0.9 * config['camera']['well_depth_e']))
     print(f"\n{Path(path).name}: {len(usable)} usable stars, {exposure:g} s exposures every {cadence:.1f} s, "
           f"airmass {config['conditions']['airmass']:.2f}, seeing {config['conditions']['seeing_arcsec']:.2f} arcsec")
     if len(usable) < 3:
         return pd.DataFrame()
 
-    flux, mags, teffs, is_target = flux[usable], mags[usable], teffs[usable], is_target[usable]
-    rates = model.rates(mags, teffs)
+    flux, mags, teffs, is_target, rates = (values[usable] for values in (flux, mags, teffs, is_target, rates))
     budget, _ = model.star(rates[0])
     noise = model.other_stars(rates, rates[0], budget)
     per_bin = max(2, round(config['exposure']['bin_minutes'] * 60 / cadence))
