@@ -1,5 +1,5 @@
 """
-Tests for using goibniu with any instrument: profiles, FITS headers, the setup program and the
+Tests for using fieldplacer with any instrument: profiles, FITS headers, the setup program and the
 precision models. They need no network, server or Gaia database. From the top of the repository, run:
 
     python -m unittest discover tests
@@ -25,7 +25,7 @@ from astropy.table import Table
 from astropy.wcs import WCS
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_goibniu import HEIGHT, TARGET, WIDTH, GoibniuTestCase
+from test_fieldplacer import HEIGHT, TARGET, WIDTH, FieldplacerTestCase
 
 import bad_pixel_handling
 import batch_processing
@@ -78,7 +78,7 @@ def standard_header(matrix=None, **cards):
     return header
 
 
-class InstrumentTestCase(GoibniuTestCase):
+class InstrumentTestCase(FieldplacerTestCase):
     """Adds Gaia colours to the database, and ways to use a profile."""
 
     def setUp(self):
@@ -238,7 +238,7 @@ class TestProfile(InstrumentTestCase):
         self.assertLessEqual((9000 / spacing) ** 2, instrument_profile.MAX_DEFAULT_POSITIONS)
 
 
-class TestFitsReader(GoibniuTestCase):
+class TestFitsReader(FieldplacerTestCase):
 
     matrix = matrix_from_angles(0.5, 12, True)
 
@@ -520,7 +520,7 @@ class TestFitsReader(GoibniuTestCase):
         self.assertIn('850x500', notes)
 
 
-class TestRealHeaders(GoibniuTestCase):
+class TestRealHeaders(FieldplacerTestCase):
     """
     Headers from well-used observatories, cameras and software.
 
@@ -615,7 +615,7 @@ class TestAnyOrientation(InstrumentTestCase):
                     self.assertLessEqual(set(stars[visible, 0].astype(int)) - {TARGET}, set(field['source_id']))
 
     def test_chosen_stars_are_on_the_detector(self):
-        # Check against a plate solution made independently of goibniu
+        # Check against a plate solution made independently of fieldplacer
         for rotation, mirrored in ORIENTATIONS:
             with self.subTest(rotation=rotation, mirrored=mirrored):
                 config = self.profile_config(detector__rotation_deg=rotation, detector__mirrored=mirrored)
@@ -1100,7 +1100,7 @@ class TestSpirit(InstrumentTestCase):
             self.load_config(aperture={'radius_pixels': -3})
 
 
-class TestCurves(GoibniuTestCase):
+class TestCurves(FieldplacerTestCase):
 
     def test_mistakes_are_explained(self):
         cases = {'microns': '500,0.5\n900,0.5\n', 'percentage': '0.5,50\n0.9,50\n', 'two-column': 'wavelength,qe\n',
@@ -1168,7 +1168,7 @@ def make_image(matrix, fwhm=3.5, n_stars=80, width=900, height=500, seed=7, sky_
 
 
 @unittest.skipUnless(HAS_IMAGE_TOOLS, 'needs twirl and photutils')
-class TestImageAnalysis(GoibniuTestCase):
+class TestImageAnalysis(FieldplacerTestCase):
 
     def test_plate_solving_recovers_orientation(self):
         for rotation, mirrored in ((0, False), (37, True), (200, False)):
@@ -1219,7 +1219,7 @@ class TestImageAnalysis(GoibniuTestCase):
             self.assertAlmostEqual(image_analysis.image_epoch(fits.Header(cards)), 2020.5, places=2)
 
 
-class TestSetup(GoibniuTestCase):
+class TestSetup(FieldplacerTestCase):
     """The setup program, without using the image itself."""
 
     complete = dict(APTDIA=400.0, SITEELEV=1500.0, RDNOISE=8.0, DARKCUR=0.1, EGAIN=1.5, SATURATE=40000.0, FILTER='r')
@@ -1430,7 +1430,7 @@ class TestSetupFromImage(TestSetup):
         profile = self.saved()
         np.testing.assert_allclose(describe_matrix(profile['detector']['matrix_deg_per_pixel']), (0.8, 12, True),
                                    atol=0.1)
-        self.assertIn('plate-solved by goibniu', profile['sources'][MATRIX])
+        self.assertIn('plate-solved by fieldplacer', profile['sources'][MATRIX])
 
     def test_star_width_gives_seeing_and_aperture(self):
         path = self.image_of_real_brightness(1.5)

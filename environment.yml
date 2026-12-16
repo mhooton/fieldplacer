@@ -1,8 +1,8 @@
-# Environment for goibniu, including mphot, which needs Python 3.11 or later:
+# Environment for fieldplacer, including mphot, which needs Python 3.11 or later:
 #
 #     conda env create -f environment.yml
-#     conda activate goibniu-mphot
-name: goibniu-mphot
+#     conda activate fieldplacer
+name: fieldplacer
 channels:
   - conda-forge
 dependencies:

@@ -300,7 +300,7 @@ def read_filter(header):
 
     Returns:
         name: Name in the header, or None
-        curve: Name of the matching curve, or None. It is supplied with goibniu, or can be downloaded.
+        curve: Name of the matching curve, or None. It is supplied with fieldplacer, or can be downloaded.
         keyword: Where it was found, or None
         doubt: Why the curve might not be right, or None
     """
@@ -421,7 +421,7 @@ def matrix_from_wcs(wcs, width, height):
     """
     Find the pixel-to-sky matrix that best describes a plate solution across the detector.
 
-    goibniu treats the detector as a flat grid centred on the point it is aimed at, so distortion
+    fieldplacer treats the detector as a flat grid centred on the point it is aimed at, so distortion
     cannot be included exactly. The error reported here shows whether that matters.
 
     Args:
@@ -486,7 +486,7 @@ def set_matrix(draft, wcs, source):
     aperture = draft.values.get('aperture.radius_pixels', 5)
     if error > aperture / 2:
         draft.notes.append(
-            f"This image has distortion that goibniu ignores. Near the edges, stars will be up to "
+            f"This image has distortion that fieldplacer ignores. Near the edges, stars will be up to "
             f"{error:.1f} pixels from where it expects. Use a larger aperture or margin to allow for this.")
 
 
@@ -563,7 +563,7 @@ def read_header(header):
     if curve:
         draft.set('throughput.filter', curve, f'header {filter_keyword}', filter_doubt)
     elif filter_name:
-        draft.notes.append(f"{UNKNOWN_FILTER} '{filter_name}', which goibniu does not know. To predict the precision, "
+        draft.notes.append(f"{UNKNOWN_FILTER} '{filter_name}', which fieldplacer does not know. To predict the precision, "
                            f"give a CSV file of its transmission, or its name in the SVO Filter Profile Service "
                            f"(http://svo2.cab.inta-csic.es/theory/fps), such as Paranal/HAWKI.Ks.")
 
@@ -610,7 +610,7 @@ def _add_notes(draft, header, width, height):
             # If TRIMSEC is the whole image, it has been trimmed, and DATASEC may not have been updated
             if size[0] < width or size[1] < height:
                 draft.notes.append(f"{keyword} says that only {size[0]}x{size[1]} of the {width}x{height} pixels see "
-                                   f"the sky. Use a trimmed image, or goibniu may place stars on the overscan.")
+                                   f"the sky. Use a trimmed image, or fieldplacer may place stars on the overscan.")
             break
     if header.get('NAXIS', 2) > 2:
         draft.notes.append('This file holds a stack of images. Only the first was used.')

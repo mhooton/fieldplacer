@@ -36,7 +36,7 @@ ANY_DISTANCE = 10.0
 
 def import_mphot():
     """
-    Import mphot, set to keep the files it generates in goibniu's cache directory.
+    Import mphot, set to keep the files it generates in fieldplacer's cache directory.
 
     mphot otherwise writes them into its own installation, which may be read-only.
     """
@@ -63,7 +63,7 @@ def import_mphot():
 
 
 def supplied_curves(kind):
-    """List the names of the curves supplied with goibniu. kind is 'filters' or 'systems'."""
+    """List the names of the curves supplied with fieldplacer. kind is 'filters' or 'systems'."""
     # 2mass_j is only there to convert 2MASS magnitudes
     return sorted(path.stem for path in (CURVES_DIR / kind).glob('*.csv') if path.stem != '2mass_j')
 
@@ -115,7 +115,7 @@ def find_curve(name, kind):
 
     Args:
         name: Path to a CSV file (wavelength in microns, fraction transmitted), or the name of
-              one supplied with goibniu. Filters can also be named as in the SVO Filter Profile
+              one supplied with fieldplacer. Filters can also be named as in the SVO Filter Profile
               Service, such as LasCumbres/LasCumbres.PS_z, and are downloaded the first time.
         kind: 'filters' or 'systems', the folder of supplied curves to look in
 
@@ -192,10 +192,10 @@ def system_response(mphot, efficiency, filter_curve, scale=1.0):
     filt = np.column_stack([filt[:, 0], np.clip(filt[:, 1], 0, None)])
 
     digest = hashlib.sha256(eff.tobytes() + b'|' + filt.tobytes()).hexdigest()[:16]
-    name = f'goibniu_{digest}_filter'
+    name = f'fieldplacer_{digest}_filter'
     if not mphot.paths.system_response_path(name).exists():
         with tempfile.TemporaryDirectory() as folder:
-            eff_path, filter_path = Path(folder) / f'goibniu_{digest}.csv', Path(folder) / 'filter.csv'
+            eff_path, filter_path = Path(folder) / f'fieldplacer_{digest}.csv', Path(folder) / 'filter.csv'
             np.savetxt(eff_path, eff, delimiter=',')
             np.savetxt(filter_path, filt, delimiter=',')
             mphot.generate_system_response(str(eff_path), str(filter_path))
