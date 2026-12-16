@@ -74,7 +74,7 @@ def create_optimization_visualization(gaia_id, config, opt_result, output_path=N
     target_mag = opt_result['target_mag']
     field_stars = get_field_jmag(gaia_id, config, expansion_factor=expansion,
                                  use_local_db=config.get('use_local_db', True),
-                                 max_mag=magnitude_limits(target_mag, config)[1] if config.get('instrument') else None)
+                                 max_mag=magnitude_limits(target_mag, config)[1])
 
     # Get target info from opt_result — avoids redundant Gaia query
     target_ra = opt_result['target_ra']
@@ -189,7 +189,7 @@ def create_optimization_visualization(gaia_id, config, opt_result, output_path=N
             alpha=0.6, label='All queried stars', transform=ax.get_transform('world'))
 
     # Plot comparison stars with circles and full Gaia IDs
-    if config.get('instrument') and len(comp_stars) > MAX_LABELLED_STARS:
+    if len(comp_stars) > MAX_LABELLED_STARS:
         comp_stars = comp_stars[np.isin(comp_stars['source_id'], opt_result['comparison_star_ids'])]
     for ra, dec, source_id in zip(comp_stars['ra'], comp_stars['dec'], comp_stars['source_id']):
         # Convert aperture radius to sky coordinates (approximate)

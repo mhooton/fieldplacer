@@ -13,7 +13,8 @@ from comparison_star_selection import (aperture_on_detector, calculate_expansion
 from coordinate_utils import (UnreachablePositionError, create_wcs, pixel_offset_to_sky, pixel_to_sky,
                               propagate_to_now, sky_to_pixel)
 from gaia_queries import get_field_jmag, get_target_properties
-from precision_models import SpiritTree, prepare_model
+from precision_models import prepare_model
+from precision_prediction import convert_j_to_zyj
 from utils import to_float, create_run_directory, output_suffix
 
 # Number of grid positions each worker tests at a time
@@ -25,8 +26,7 @@ warnings.filterwarnings('ignore', message="Warning: 'partition' will ignore the 
 
 def test_single_position(target_x, target_y, target_ra, target_dec,
                          comp_stars, config, bad_pixel_map,
-                         det_width, det_height, aperture_radius, edge_padding,
-                         target_zyj=None, target_teff=None, model=None):
+                         det_width, det_height, aperture_radius, edge_padding, model):
     """
     Test a single grid position for photometric precision.
 
@@ -44,10 +44,7 @@ def test_single_position(target_x, target_y, target_ra, target_dec,
         det_height: Detector height (pixels)
         aperture_radius: Aperture radius (pixels)
         edge_padding: Edge padding (pixels)
-        target_zyj: Target star zYJ magnitude (only used if model is not given)
-        target_teff: Target star effective temperature (K) (only used if model is not given)
-        model: Precision model from precision_models.prepare_model, prepared with comp_stars.
-               Default: the SPIRIT decision tree.
+        model: Precision model from precision_models.prepare_model, prepared with comp_stars
 
     Returns:
         Dictionary with position results, or None if position is invalid.
@@ -80,8 +77,6 @@ def test_single_position(target_x, target_y, target_ra, target_dec,
     # Skip if no valid comparison stars
     if comp_selection['n_valid'] == 0:
         return {'failure_reason': 'no_valid_comps'}
-
-    model = model or SpiritTree(target_zyj, target_teff)
 
     # Return successful result
     return {
@@ -149,7 +144,7 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
     brightest, faintest = magnitude_limits(target_mag, config)
     field_stars = get_field_jmag(gaia_id, config, expansion_factor=expansion,
                                  use_local_db=config.get('use_local_db', True),
-                                 max_mag=faintest if config.get('instrument') else None)
+                                 max_mag=faintest)
     logger.info(f"Gaia query returned {len(field_stars)} comparison stars")
 
     teff_str = f"{target_teff:.0f}K" if target_teff is not None else "unknown"
@@ -205,8 +200,7 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
         delayed(test_positions)(
             positions[start:start + POSITIONS_PER_BATCH], target_ra, target_dec,
             comp_stars, config, bad_pixel_map,
-            det_width, det_height, aperture_radius, edge_padding,
-            model=model
+            det_width, det_height, aperture_radius, edge_padding, model
         )
         for start in range(0, len(positions), POSITIONS_PER_BATCH)
     )
@@ -358,12 +352,11 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
 
         if 'reference_image' in config:
             hdu.header['REFIMAGE'] = (str(config['reference_image']), 'Reference FITS image')
-        if 'instrument' in config:
-            hdu.header['INSTRUME'] = (config['instrument'], 'Instrument profile')
-            hdu.header['PRECMODL'] = (model.name, 'Precision model')
-            hdu.header['BAND'] = (band, 'Catalogue band')
-            hdu.header['TARG_MAG'] = (float(target_mag), 'Target magnitude in this band')
-            hdu.header['ROTATE'] = (config['rotate_deg'], 'Detector rotation added (deg)')
+        hdu.header['INSTRUME'] = (config['instrument'], 'Instrument profile')
+        hdu.header['PRECMODL'] = (model.name, 'Precision model')
+        hdu.header['BAND'] = (band, 'Catalogue band')
+        hdu.header['TARG_MAG'] = (float(target_mag), 'Target magnitude in this band')
+        hdu.header['ROTATE'] = (config['rotate_deg'], 'Detector rotation added (deg)')
         hdu.header['BADPXMAP'] = (str(config['detector']['bad_pixel_map_path']), 'Bad pixel map file')
 
         # Coarse grid parameters
@@ -414,7 +407,7 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
         'target_offset_ra_arcsec': offset_ra_arcsec,
         'target_offset_dec_arcsec': offset_dec_arcsec,
         'target_jmag': None if target['j_m'] is None else float(target['j_m']),
-        'target_zyj': getattr(model, 'target_zyj', None),
+        'target_zyj': to_float(convert_j_to_zyj(target_mag, config)) if 'j_to_zyj_conversion' in config else None,
         'target_teff': target_teff,
         'target_mag': float(target_mag),
         'band': band,

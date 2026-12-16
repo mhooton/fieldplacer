@@ -196,21 +196,23 @@ CSV_COLUMNS = [
     'reference_image',
     'bad_pixel_map',
     'processing_time_seconds',
-    'error_message'
+    'error_message',
+    'instrument',
+    'precision_model',
+    'band',
+    'target_mag',
+    'exposure_time_s',
+    'bin_minutes',
+    'rotate_deg'
 ]
 
-# Extra columns for runs that use an instrument profile
-INSTRUMENT_CSV_COLUMNS = ['instrument', 'precision_model', 'band', 'target_mag', 'exposure_time_s', 'bin_minutes',
-                          'rotate_deg']
 
-
-def initialize_batch_csv(batch_dir, config=None):
+def initialize_batch_csv(batch_dir):
     """
     Create and initialize batch summary CSV file.
 
     Args:
         batch_dir: Path to batch directory
-        config: Configuration dictionary
 
     Returns:
         Path to CSV file
@@ -218,10 +220,9 @@ def initialize_batch_csv(batch_dir, config=None):
 
     date_str = datetime.now().strftime("%Y%m%d")
     csv_path = batch_dir / f"batch_summary_{date_str}.csv"
-    columns = CSV_COLUMNS + (INSTRUMENT_CSV_COLUMNS if (config or {}).get('instrument') else [])
 
     with open(csv_path, 'w', newline='') as f:
-        csv.writer(f).writerow(columns)
+        csv.writer(f).writerow(CSV_COLUMNS)
 
     return csv_path
 
@@ -245,12 +246,8 @@ def append_to_batch_csv(csv_path, result):
 
 def _instrument_settings(config):
     """
-    Get the settings from an instrument profile that affect results, in the form they have in a JSON file.
-
-    Returns None if the run does not use a profile.
+    Get the settings of the instrument that affect results, in the form they have in a JSON file.
     """
-    if not config.get('instrument'):
-        return None
     keys = ('instrument', 'precision_model', 'band', 'rotate_deg', 'wcs', 'comparison_star_limits', 'telescope',
             'camera', 'throughput', 'conditions', 'exposure')
     return json.loads(json.dumps({key: config[key] for key in keys if key in config}))
@@ -279,9 +276,7 @@ def save_batch_metadata(batch_dir, date_str, target_list_file, config):
         'detector_width': config['detector']['width_pixels'],
         'detector_height': config['detector']['height_pixels']
     }
-    settings = _instrument_settings(config)
-    if settings:
-        metadata['instrument_settings'] = settings
+    metadata['instrument_settings'] = _instrument_settings(config)
 
     metadata_path = batch_dir / 'batch_metadata.json'
     with open(metadata_path, 'w') as f:
@@ -351,7 +346,11 @@ def load_and_validate_batch_metadata(batch_dir, config, force_config=False):
             f"Detector height: {config['detector']['height_pixels']} vs {metadata['detector_height']}"
         )
 
-    original, current = metadata.get('instrument_settings') or {}, _instrument_settings(config) or {}
+    original, current = metadata.get('instrument_settings'), _instrument_settings(config)
+    if original is None:
+        # All batches recorded their instrument settings once mphot became the usual model
+        original = {'precision_model': 'spirit_tree'}
+        current = {'precision_model': config['precision_model']}
     for key in sorted({*original, *current}):
         if original.get(key) != current.get(key):
             mismatches.append(f"{key}: {current.get(key)} vs {original.get(key)}")

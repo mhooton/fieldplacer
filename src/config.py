@@ -1,18 +1,20 @@
 import json
-from pathlib import Path
 import numpy as np
 import noise_model
 from fits_reader import find_image, matrix_from_wcs, read_wcs
-from instrument_profile import (SPECULOOS_SERVER, describe_matrix, field_of_view, get_value, load_profile,
-                                profile_to_config, rotate_matrix)
+from instrument_profile import (ANGLES, FIELDS, MATRIX, SPIRIT_TREE_KEYS, check_profile, describe_matrix,
+                                get_value, load_profile, profile_to_config, set_value)
 from paths import CONFIG_DIR, BPM_DIR, REF_IMAGE_DIR
+
+# Used when no instrument is chosen
+DEFAULT_INSTRUMENT = 'spirit'
 
 def load_config(config_path=None, instrument=None, precision_model=None, rotate=0.0):
     """
     Load configuration from JSON file.
 
-    The instrument is described either by a profile in instruments/, or (for SPIRIT) by the
-    reference image and detector settings in the configuration file itself.
+    The instrument is described by a profile in instruments/. If none is chosen, the instrument is
+    SPIRIT, and any settings in the configuration file replace those in its profile.
 
     Args:
         config_path: Path to JSON config file (if None, uses default)
@@ -31,70 +33,70 @@ def load_config(config_path=None, instrument=None, precision_model=None, rotate=
 
     instrument = instrument or config.get('instrument')
     if instrument:
-        profile = load_profile(instrument)
-        config = profile_to_config(profile, config, precision_model, rotate)
-        config['speculoos_bad_pixel_maps'] = get_value(profile, 'detector.bad_pixel_map') == SPECULOOS_SERVER
-        if config['precision_model'] == 'mphot':
-            # Find any problem now, rather than once for each target
-            noise_model.import_mphot()
-            for kind, curve in (('systems', 'efficiency'), ('filters', 'filter')):
-                if isinstance(config['throughput'][curve], str):
-                    noise_model.read_curve(noise_model.find_curve(config['throughput'][curve], kind))
-        config['run_label'] = '_'.join(filter(None, [config['instrument'], precision_model, _rotation_label(rotate)]))
-        _print_detector(config, f"Instrument: {config['instrument']} ({config['precision_model']} model)")
-        return config
+        config = profile_to_config(load_profile(instrument), config, precision_model, rotate)
+        label = [config['instrument'], precision_model, _rotation_label(rotate)]
+    else:
+        config = _spirit_config(config, config_path, precision_model, rotate)
+        # Without the instrument's name, as the folders have always been called this
+        label = [precision_model, _rotation_label(rotate)]
+    config['run_label'] = '_'.join(filter(None, label))
 
-    if precision_model not in (None, 'spirit_tree'):
-        raise ValueError(f"The {precision_model} model needs an instrument profile. Choose one with --instrument.")
+    if config['precision_model'] == 'mphot':
+        # Find any problem now, rather than once for each target
+        noise_model.import_mphot()
+        for kind, curve in (('systems', 'efficiency'), ('filters', 'filter')):
+            if isinstance(config['throughput'][curve], str):
+                noise_model.read_curve(noise_model.find_curve(config['throughput'][curve], kind))
+    _print_detector(config, f"Instrument: {config['instrument']} ({config['precision_model']} model)")
+    return config
 
-    # Convert relative paths in config to absolute paths
-    if 'reference_image' in config:
-        ref_path = Path(config['reference_image'])
-        if not ref_path.is_absolute():
-            config['reference_image'] = str(REF_IMAGE_DIR / ref_path)
 
-    if 'bad_pixel_map_path' in config.get('detector', {}):
-        bpm_path = Path(config['detector']['bad_pixel_map_path'])
-        if not bpm_path.is_absolute():
-            config['detector']['bad_pixel_map_path'] = str(BPM_DIR / bpm_path)
+def _spirit_config(settings, config_path, precision_model, rotate):
+    """
+    Build the configuration for SPIRIT from its profile and the settings in a configuration file.
 
-    # If reference_image is provided, extract detector/WCS parameters from it
-    if 'reference_image' in config:
-        print(f"Loading detector parameters from: {config['reference_image']}")
-        fits_params = load_detector_from_fits(config['reference_image'])
+    Args:
+        settings: Contents of the configuration file
+        config_path: Path to that file, for messages
+        precision_model, rotate: As for load_config
 
-        # Merge FITS-derived parameters into config
-        if 'detector' not in config:
-            config['detector'] = {}
+    Returns:
+        Configuration dictionary
+    """
+    profile = load_profile(DEFAULT_INSTRUMENT)
+    for name in FIELDS:
+        value = get_value(settings, name)
+        if value is not None and name not in (*ANGLES, 'detector.bad_pixel_map'):
+            set_value(profile, name, value)
+    profile['precision'].update({key: settings[key] for key in SPIRIT_TREE_KEYS if key in settings})
 
-        ignored = [key for key, value in fits_params['detector'].items()
-                   if key in config['detector'] and not np.isclose(config['detector'][key], value, rtol=1e-3)]
+    if 'reference_image' in settings:
+        # Relative paths are in ref_images/
+        reference_image = str(REF_IMAGE_DIR / settings['reference_image'])
+        print(f"Loading detector parameters from: {reference_image}")
+        detector = load_detector_from_fits(reference_image)
+        given = settings.get('detector', {})
+        ignored = [key for key in ('width_pixels', 'height_pixels', 'pixel_scale_arcsec')
+                   if key in given and not np.isclose(given[key], detector[key], rtol=1e-3)]
         if ignored:
             print(f"WARNING: {', '.join(ignored)} in {config_path} is ignored, as the reference image gives it")
+        for name in ('detector.width_pixels', 'detector.height_pixels', MATRIX):
+            set_value(profile, name, detector[name.split('.')[1]])
 
-        config['detector'].update(fits_params['detector'])
-        config['wcs'] = fits_params['wcs']
-        config['field_of_view'] = fits_params['field_of_view']
-
-    if rotate:
-        pc = config['wcs']
-        matrix = rotate_matrix([[pc['pc1_1'], pc['pc1_2']], [pc['pc2_1'], pc['pc2_2']]], rotate)
-        config.update(_matrix_settings(matrix, config['detector']['width_pixels'], config['detector']['height_pixels']))
-        config['run_label'] = _rotation_label(rotate)
-
+    check_profile(profile, f"SPIRIT, with the settings in {config_path},")
+    config = profile_to_config(profile, settings, precision_model, rotate)
+    if 'reference_image' in settings:
+        config['reference_image'] = reference_image
+    config['use_latest_BPM'] = settings.get('use_latest_BPM', False)
+    bad_pixel_map = settings.get('detector', {}).get('bad_pixel_map_path')
+    if bad_pixel_map:
+        config['detector']['bad_pixel_map_path'] = str(BPM_DIR / bad_pixel_map)
     return config
 
 
 def _rotation_label(rotate):
     """Get the part of a folder name that gives the rotation, or None if there is none."""
     return f'rot{rotate:g}' if rotate else None
-
-
-def _matrix_settings(matrix, width, height):
-    """Get the configuration settings that depend on the pixel-to-sky matrix."""
-    (pc1_1, pc1_2), (pc2_1, pc2_2) = np.asarray(matrix).tolist()
-    return {'wcs': {'pc1_1': pc1_1, 'pc1_2': pc1_2, 'pc2_1': pc2_1, 'pc2_2': pc2_2},
-            'field_of_view': field_of_view(matrix, width, height)}
 
 
 def _print_detector(config, title):
@@ -111,14 +113,14 @@ def _print_detector(config, title):
 
 def load_detector_from_fits(fits_path):
     """
-    Extract detector and WCS parameters from a plate-solved FITS image.
+    Get the size, scale and orientation of a detector from a plate-solved FITS image.
 
     Args:
         fits_path: Path to plate-solved FITS file
 
     Returns:
-        Dictionary containing detector and WCS parameters. The orientation and scale are
-        given as a single matrix in degrees per pixel, however the header gives them.
+        Dictionary with width_pixels, height_pixels, pixel_scale_arcsec and matrix_deg_per_pixel. The
+        orientation and scale are given as a single matrix, however the header gives them.
     """
     header, _, _ = find_image(fits_path)
     width, height = int(header['NAXIS1']), int(header['NAXIS2'])
@@ -126,9 +128,5 @@ def load_detector_from_fits(fits_path):
     if wcs is None:
         raise ValueError(f"Reference image {fits_path} has no celestial WCS. It must be plate-solved.")
     matrix, _ = matrix_from_wcs(wcs, width, height)
-
-    params = {'detector': {'width_pixels': width, 'height_pixels': height,
-                           'pixel_scale_arcsec': describe_matrix(matrix)[0]},
-              **_matrix_settings(matrix, width, height)}
-    _print_detector(params, 'Detector Parameters from FITS')
-    return params
+    return {'width_pixels': width, 'height_pixels': height, 'pixel_scale_arcsec': describe_matrix(matrix)[0],
+            'matrix_deg_per_pixel': np.asarray(matrix).tolist()}

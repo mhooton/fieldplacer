@@ -14,7 +14,7 @@
    - Testing positions across the detector at configurable grid spacing using parallel processing
    - Filtering comparison stars by magnitude range and detector boundaries
    - Checking for bad pixel contamination in apertures
-   - Computing predicted precision, using a Decision Tree trained on SPIRIT data or [mphot](https://github.com/ppp-one/mphot)
+   - Computing predicted precision with [mphot](https://github.com/ppp-one/mphot)
    - Selecting the position that maximizes precision while staying far from bad pixels and edges
 4. **Generates visualizations and reports** showing optimal positioning strategy
 
@@ -25,9 +25,9 @@ conda env create -f environment.yml
 conda activate goibniu-mphot
 ```
 
-This needs Python 3.11 or later, because of mphot. An older environment without mphot, photutils and twirl still works for SPIRIT, and for other instruments with the `ranking` model.
+This needs Python 3.11 or later, because of mphot. `requirements.txt` describes the older environment, which does not have mphot and so only works with `--precision ranking` or `--precision spirit_tree`. Photutils and twirl are only needed to describe an instrument from an image.
 
-To run the tests, which need no network or server access:
+To run the tests, which need mphot but no network or server access:
 
 ```bash
 python -m unittest discover tests
@@ -87,7 +87,7 @@ The codebase is modularized into functional components:
 - **coordinate_utils.py**: WCS creation, sky-to-pixel transformations, proper motion propagation
 - **bad_pixel_handling.py**: Downloads latest BPM from server via SSH, loads BPM, checks aperture contamination
 - **comparison_star_selection.py**: Filters comparison stars by magnitude, position, and bad pixel contamination
-- **precision_prediction.py**: Runs trained Decision Tree model, handles magnitude conversions
+- **precision_prediction.py**: Handles magnitude conversions, and runs the old Decision Tree model
 - **optimization.py**: Parallelized grid search across detector positions
 - **visualization.py**: Creates sky survey visualizations and precision maps
 - **batch_processing.py**: Manages batch runs, CSV summaries, and resume functionality
@@ -146,7 +146,7 @@ Sp0000-0533  00003477-0533070 2443091236074493824  0.1449558  -5.5520516 ...
 - `--force-config` - Override configuration validation errors when resuming (not recommended)
 
 **Instrument:**
-- `--instrument NAME` - Use a profile from `instruments/` (or a path to one) instead of SPIRIT
+- `--instrument NAME` - Use a profile from `instruments/` (or a path to one). Default: SPIRIT
 - `--precision {mphot,ranking,spirit_tree}` - Use a different precision model from the profile's
 - `--rotate DEGREES` - Turn the detector from its usual orientation, from north through east
 
@@ -193,19 +193,19 @@ Goibniu assumes that the detector always has the same orientation. If your mount
 |---|---|---|
 | `mphot` | Telescope, camera and throughput | Precision, exposure time and sources of noise |
 | `ranking` | Only the detector, band and aperture | The position with the brightest comparison stars, but no precision |
-| `spirit_tree` | SPIRIT | Precision, from a Decision Tree trained on SPIRIT data |
+| `spirit_tree` | SPIRIT | Precision, from a Decision Tree trained on SPIRIT data. Only kept to compare with `mphot` |
 
 `mphot` calculates the noise of the target and of each comparison star, and leaves out comparison stars that would saturate. `mphot` and `ranking` treat positions within 1% (or 0.01 mag) of the best as equally good, and choose the one furthest from bad pixels and edges.
 
-To use mphot for SPIRIT: `--instrument spirit --precision mphot`.
+`mphot` is used for SPIRIT too. `--precision spirit_tree` gives the Decision Tree's results, as in versions before December 2026.
 
 mphot predicts random noise only. Slow systematic errors are not included, so real light curves are usually noisier. `tools/check_noise_model.py` compares the predictions with SPECULOOS light curves.
 
 ### Precision Prediction
 
-This describes the SPIRIT model. See [Precision models](#precision-models) for the others.
+mphot calculates the photon noise, scintillation, sky, dark current and read noise of the target and of each comparison star, which are then combined. See [Precision models](#precision-models).
 
-Uses a trained Decision Tree regressor with features:
+`--precision spirit_tree` uses a trained Decision Tree regressor instead, with features:
 - Number of comparison stars
 - Target zYJ magnitude
 - Combined magnitude of comparison stars
@@ -218,6 +218,9 @@ Model file: `configs/precision_prediction_model.joblib`
 **"No comparison stars found in magnitude range"**
 - Target may be isolated or in sparse field
 - Adjust `comparison_star_limits` in config to widen magnitude range
+
+**"The mphot precision model needs the mphot package"**
+- Use the environment in `environment.yml`. In a Docker image, add `mphot==2.0.0` to its requirements
 
 **"No valid positions found"**
 - Detector may be too contaminated with bad pixels

@@ -80,10 +80,9 @@ def save_optimization_results(result, gaia_id, output_dir=None, config=None):
         'processing_time_seconds': float(result.get('processing_time_seconds', 0)),
         'error_message': result.get('error_message', '')
     }
-    if result.get('instrument'):
-        serializable_result.update({key: result[key] for key in (
-            'instrument', 'precision_model', 'band', 'target_mag', 'rotate_deg', 'exposure_time_s', 'bin_minutes',
-            'noise_budget', 'comparison_star_ids') if key in result})
+    serializable_result.update({key: result[key] for key in (
+        'instrument', 'precision_model', 'band', 'target_mag', 'rotate_deg', 'exposure_time_s', 'bin_minutes',
+        'noise_budget', 'comparison_star_ids') if key in result})
 
     with open(output_path, 'w') as f:
         json.dump(serializable_result, f, indent=2)
@@ -122,19 +121,15 @@ def predict(gaia_id, config, bad_pixel_map, optimize=False, save_results=False,
         opt_result['timestamp'] = datetime.now().isoformat()
         opt_result['processing_time_seconds'] = processing_time
         opt_result['reference_image'] = config.get('reference_image', '')
-        if config.get('instrument'):
-            opt_result['instrument'] = config['instrument']
-            opt_result['rotate_deg'] = config['rotate_deg']
+        opt_result['instrument'] = config['instrument']
+        opt_result['rotate_deg'] = config['rotate_deg']
         opt_result['bad_pixel_map'] = config['detector'].get('bad_pixel_map_path', '')
         opt_result['error_message'] = ''
 
         logger.info("\n=== Optimization Results ===")
         logger.info(f"Optimal detector position: X={opt_result['optimal_x']:.1f}, Y={opt_result['optimal_y']:.1f}")
-        if config.get('instrument'):
-            logger.info(describe_score(opt_result))
-            _log_noise_budget(opt_result)
-        else:
-            logger.info(f"Predicted precision: {opt_result['precision']:.6f}")
+        logger.info(describe_score(opt_result))
+        _log_noise_budget(opt_result)
         logger.info(f"Usable comparison stars: {opt_result['n_comparison_stars']}")
         logger.info(f"Distance to nearest hazard: {opt_result['distance_to_hazard']:.2f} pixels")
         logger.info(f"Processing time: {processing_time:.1f} seconds")
@@ -160,7 +155,7 @@ def predict(gaia_id, config, bad_pixel_map, optimize=False, save_results=False,
     # Get comparison stars for the field — target already excluded
     field_stars = get_field_jmag(gaia_id, config, expansion_factor=calculate_expansion_factor(config),
                                  use_local_db=config.get('use_local_db', True),
-                                 max_mag=magnitude_limits(target_mag, config)[1] if config.get('instrument') else None)
+                                 max_mag=magnitude_limits(target_mag, config)[1])
 
     # Filter comparison stars by magnitude range (from config)
     comp_stars = stars_in_magnitude_range(field_stars, gaia_id, target_mag, config)
@@ -355,7 +350,7 @@ Examples:
 
     # After loading config, before loading BPM
     if args.download_bpm is not None:  # Command-line takes priority
-        if config.get('instrument') and not config['speculoos_bad_pixel_maps']:
+        if not config['speculoos_bad_pixel_maps']:
             parser.error(f"Bad pixel maps for {config['instrument']} cannot be downloaded. "
                          f"Set detector.bad_pixel_map in its profile instead.")
         config['use_latest_BPM'] = args.download_bpm
@@ -492,7 +487,7 @@ Examples:
             save_batch_metadata(batch_dir, date_str, args.batch, config)
 
             # Initialize new CSV
-            csv_path = initialize_batch_csv(batch_dir, config)
+            csv_path = initialize_batch_csv(batch_dir)
 
         print(f"\nBatch directory: {batch_dir}")
         print(f"Results CSV: {csv_path}")

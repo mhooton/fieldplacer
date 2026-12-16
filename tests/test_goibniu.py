@@ -43,6 +43,7 @@ import predict_target_precision
 import visualization
 from comparison_star_selection import calculate_expansion_factor
 from config import load_config
+from precision_models import prepare_model
 
 TARGET = 111
 WIDTH, HEIGHT = 1024, 1280  # SPIRIT
@@ -362,7 +363,7 @@ class TestModes(GoibniuTestCase):
         logging.disable(logging.NOTSET)
         with self.assertLogs(predict_target_precision.logger, 'INFO') as logs:
             output = self.run_main('--target', str(TARGET))
-        self.assertTrue(any('Decision Tree prediction' in line for line in logs.output))
+        self.assertTrue(any('Precision: ' in line for line in logs.output))
         self.assertTrue(output.rstrip().endswith('=' * 60), output)
 
     def test_centred_matches_optimiser_at_centre(self):
@@ -375,9 +376,9 @@ class TestModes(GoibniuTestCase):
         stars = gaia_queries.get_field_jmag(TARGET, config, calculate_expansion_factor(config))
         stars = stars[(stars['j_m'] > 12.0 - 0.6) & (stars['j_m'] < 12.0 + 4.2)]
         self.assertGreater(len(stars), 4)
+        model, stars = prepare_model(target, stars, config)
         expected = optimization.test_single_position(
-            WIDTH / 2, HEIGHT / 2, ra, dec, stars, config, bad_pixel_map, WIDTH, HEIGHT, 6, 10,
-            (12.0 - 0.122) / 0.9159, 3000.0)
+            WIDTH / 2, HEIGHT / 2, ra, dec, stars, config, bad_pixel_map, WIDTH, HEIGHT, 6, 10, model)
         self.assertEqual(expected['n_comp'], 4)
 
         logging.disable(logging.NOTSET)
@@ -387,8 +388,7 @@ class TestModes(GoibniuTestCase):
         np.testing.assert_allclose(wcs.call_args.args[:4], (ra, dec, WIDTH / 2, HEIGHT / 2), atol=1e-8)
         output = '\n'.join(logs.output)
         self.assertIn('Number of comparison stars: 4', output)
-        self.assertIn(f"Combined magnitude (without target): {expected['combined_mag']:.3f}", output)
-        self.assertIn(f"Decision Tree prediction: {expected['precision']:.6f}", output)
+        self.assertIn(f"Precision: {expected['precision']:.6f} in 10 min", output)
 
     def test_map_and_viz_single(self):
         self.run_main('--target', str(TARGET), '--optimize', '--save', '--map', '--viz')
@@ -448,7 +448,7 @@ class TestOnlineGaia(GoibniuTestCase):
         logging.disable(logging.NOTSET)
         with self.assertLogs(predict_target_precision.logger, 'INFO') as logs:
             self.run_main('--target', str(TARGET), use_local_db=False)
-        self.assertTrue(any('Decision Tree prediction' in line for line in logs.output))
+        self.assertTrue(any('Precision: ' in line for line in logs.output))
 
     def test_missing_teff_uses_fallback(self):
         config = self.load_config(use_local_db=False, teff_fallback=2800.0)

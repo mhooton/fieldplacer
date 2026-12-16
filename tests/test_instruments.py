@@ -28,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_goibniu import HEIGHT, TARGET, WIDTH, GoibniuTestCase
 
 import bad_pixel_handling
+import batch_processing
 import coordinate_utils
 import fits_reader
 import gaia_queries
@@ -166,6 +167,7 @@ class TestProfile(InstrumentTestCase):
         bad_pixel_map = np.zeros((HEIGHT, WIDTH), bool)
         bad_pixel_map[::97, ::89] = True
         before, after = self.optimise(expected, bad_pixel_map), self.optimise(config, bad_pixel_map)
+        self.assertEqual(after['precision_model'], 'mphot')
         # The target moves between the two runs, though only in the last few digits
         moving = {'target_ra', 'target_dec', 'detector_center_ra', 'detector_center_dec'}
         for key in set(before) - {'precision_map'} - moving:
@@ -778,9 +780,65 @@ class TestWithoutMphot(InstrumentTestCase):
         with mock.patch.dict(sys.modules, {'mphot': None}), self.assertRaisesRegex(ImportError, 'environment.yml'):
             self.optimise(self.profile_config(precision__model='mphot'))
 
+    def test_spirit_stops_before_the_first_target(self):
+        error = io.StringIO()
+        with mock.patch.dict(sys.modules, {'mphot': None}), contextlib.redirect_stderr(error), \
+                self.assertRaises(SystemExit):
+            self.run_main('--target', str(TARGET), '--optimize')
+        self.assertIn('environment.yml', error.getvalue())
+
     def test_other_models_still_work(self):
         with mock.patch.dict(sys.modules, {'mphot': None}):
             self.optimise(self.profile_config())
+            self.run_main('--target', str(TARGET), '--optimize', '--precision', 'ranking')
+            self.run_main('--target', str(TARGET), '--optimize', '--precision', 'spirit_tree')
+
+
+class TestSpirit(InstrumentTestCase):
+    """SPIRIT is used when no instrument is chosen, with the settings in config.json."""
+
+    def result(self, *args, label='', **config_changes):
+        self.run_main('--target', str(TARGET), '--optimize', '--save', *args, **config_changes)
+        return json.loads((self.runs / f'{TARGET}_{self.today}{label}' / f'optimization_{TARGET}.json').read_text())
+
+    def test_uses_mphot(self):
+        result = self.result()
+        self.assertEqual((result['instrument'], result['precision_model'], result['band']), ('spirit', 'mphot', 'J'))
+        self.assertGreater(result['exposure_time_s'], 0)
+        noise = np.sqrt(sum(value ** 2 for value in result['noise_budget'].values()))
+        self.assertAlmostEqual(result['precision'], noise, delta=1e-3 * noise)
+        # J = 12 converted to zYJ, as before
+        self.assertAlmostEqual(result['target_zyj'], (12.0 - 0.122) / 0.9159)
+
+    def test_decision_tree_is_still_available(self):
+        tree = self.result('--precision', 'spirit_tree', label='_spirit_tree')
+        self.assertEqual(tree['precision_model'], 'spirit_tree')
+        self.assertNotIn('noise_budget', tree)
+        self.assertNotEqual(tree['precision'], self.result()['precision'])
+        self.assertAlmostEqual(tree['target_zyj'], (12.0 - 0.122) / 0.9159)
+
+        logging.disable(logging.NOTSET)
+        with self.assertLogs(predict_target_precision.logger, 'INFO') as logs:
+            self.run_main('--target', str(TARGET), '--precision', 'spirit_tree')
+        self.assertTrue(any('Decision Tree prediction' in line for line in logs.output))
+
+    def test_settings_in_config_file_are_used(self):
+        config = self.load_config(aperture={'radius_pixels': 9}, camera={'read_noise_e': 50},
+                                  comparison_star_limits={'fainter_limit': 3.0})
+        self.assertEqual(config['aperture']['radius_pixels'], 9)
+        self.assertEqual(config['optimization']['grid_spacing_pixels'], 80)
+        self.assertEqual(config['detector']['bad_pixel_map_path'], str(self.clean_bpm))
+        self.assertIs(config['use_latest_BPM'], False)
+        self.assertEqual(config['comparison_star_limits'],
+                         {'fainter_limit': 3.0, 'brighter_limit': -0.6, 'max_stars': 4})
+        # Everything else comes from the profile
+        spirit = instrument_profile.load_profile('spirit')
+        self.assertEqual(config['camera'], {**spirit['camera'], 'read_noise_e': 50})
+        self.assertEqual(config['telescope'], spirit['telescope'])
+
+    def test_bad_settings_in_config_file_are_explained(self):
+        with self.assertRaisesRegex(ValueError, 'config.json.*\n.*aperture radius'):
+            self.load_config(aperture={'radius_pixels': -3})
 
 
 class TestCurves(GoibniuTestCase):
@@ -1135,7 +1193,6 @@ class TestCommandLine(InstrumentTestCase):
     def test_mistakes_are_explained(self):
         path = self.save_profile(make_profile())
         self.assert_refused("No instrument called 'nosuch'", '--instrument', 'nosuch')
-        self.assert_refused('needs an instrument profile', '--precision', 'mphot')
         self.assert_refused('cannot be downloaded', '--instrument', path, '--download-bpm')
         self.assert_refused("only works with band 'J'", '--instrument', path, '--precision', 'spirit_tree')
 
@@ -1193,15 +1250,29 @@ class TestInstrumentBatch(InstrumentTestCase):
         self.assertIn('conditions', self.batch(changed, '--resume', self.today))
         self.assertEqual(len(self.rows()), 2)
 
-    def test_old_batch_summary_keeps_its_columns(self):
+    def test_batch_from_before_mphot(self):
+        # These have fewer columns, and no instrument settings
+        folder = self.runs / f'batch_{self.today}'
+        summary, metadata = folder / f'batch_summary_{self.today}.csv', folder / 'batch_metadata.json'
         self.run_main('--batch', str(self.target_list), '--optimize')
-        path = self.runs / f'batch_{self.today}' / f'batch_summary_{self.today}.csv'
-        header = path.read_text().splitlines()[0]
-        self.assertTrue(header.endswith('processing_time_seconds,error_message'))
-        with open(path) as f:
-            row = next(csv.DictReader(f))
-        self.assertEqual(row['error_message'], '')
-        self.assertGreater(float(row['precision']), 0)
+        old = json.loads(metadata.read_text())
+        self.assertEqual(old.pop('instrument_settings')['precision_model'], 'mphot')
+        metadata.write_text(json.dumps(old))
+        columns = batch_processing.CSV_COLUMNS[:batch_processing.CSV_COLUMNS.index('instrument')]
+        summary.write_text(','.join(columns) + '\n')
+
+        # Its precisions are from the decision tree, so they must not be mixed with those from mphot
+        output = self.run_main('--batch', str(self.target_list), '--optimize', '--resume', self.today)
+        self.assertIn('precision_model: mphot vs spirit_tree', output)
+        self.assertEqual(len(summary.read_text().splitlines()), 1)
+
+        self.run_main('--batch', str(self.target_list), '--optimize', '--resume', self.today,
+                      precision={'model': 'spirit_tree'})
+        with open(summary) as f:
+            reader = csv.DictReader(f)
+            row = next(reader)
+        self.assertEqual(reader.fieldnames, columns)
+        self.assertEqual((row['status'], row['error_message']), ('SUCCESS', ''))
 
 
 if __name__ == '__main__':

@@ -29,7 +29,7 @@ def labelled(name, config=None):
     """
     Add the run's label to a folder name, so different instruments and settings do not overwrite each other.
 
-    Runs that use reference_image in config.json, rather than an instrument profile, have no label.
+    SPIRIT runs have no label, unless --instrument, --precision or --rotate was used.
     """
     label = (config or {}).get('run_label')
     return f"{name}_{label}" if label else name
@@ -40,8 +40,7 @@ def output_suffix(config):
     def stem(path):
         return os.path.splitext(os.path.basename(path))[0]
 
-    instrument = config.get('instrument') or (
-        stem(config['reference_image']) if 'reference_image' in config else 'noref')
+    instrument = stem(config['reference_image']) if 'reference_image' in config else config['instrument']
     return f"{instrument}_{stem(config['detector'].get('bad_pixel_map_path') or 'nobadpixelmap')}"
 
 

@@ -484,6 +484,7 @@ def profile_to_config(profile, run_settings, precision_model=None, rotate=0.0):
         'instrument': profile['name'],
         'precision_model': model,
         'rotate_deg': float(rotate),
+        'speculoos_bad_pixel_maps': get_value(profile, 'detector.bad_pixel_map') == SPECULOOS_SERVER,
         'use_latest_BPM': get_value(profile, 'detector.bad_pixel_map') == SPECULOOS_SERVER,
         'detector': {
             'width_pixels': width,

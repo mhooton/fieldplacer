@@ -51,7 +51,7 @@
     "well_fill": 0.7
   },
   "precision": {
-    "model": "spirit_tree",
+    "model": "mphot",
     "j_to_zyj_conversion": {
       "slope": 0.9159,
       "intercept": 0.122
@@ -84,7 +84,7 @@
     "throughput.filter": "header FILTER of ref_images/spirit.fits",
     "conditions.seeing_arcsec": "mphot 5d77712 examples",
     "exposure.well_fill": "mphot 5d77712 examples",
-    "precision.model": "configs/config.json",
+    "precision.model": "moved from the decision tree to mphot, December 2026",
     "detector.matrix_deg_per_pixel": "header plate solution of ref_images/spirit.fits",
     "precision.j_to_zyj_conversion": "configs/config.json",
     "precision.quadratic_fit_coefficients": "configs/config.json"

@@ -168,7 +168,7 @@ def load_bad_pixel_map(config):
     The search for the latest map only applies to SPIRIT. Other instruments use the map named in
     their profile, or none.
     """
-    if config.get('instrument') and not config.get('speculoos_bad_pixel_maps'):
+    if not config['speculoos_bad_pixel_maps']:
         bpm_path = config['detector']['bad_pixel_map_path']
         if not bpm_path:
             return np.zeros((config['detector']['height_pixels'], config['detector']['width_pixels']), dtype=bool)

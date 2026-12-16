@@ -3,9 +3,11 @@ The models that can score a detector position. Choose one with precision.model i
 profile, or --precision on the command line:
 
 mphot        Noise calculated by mphot for the target and each comparison star. Any instrument.
+             This is the usual choice, including for SPIRIT.
 ranking      Prefers positions with the brightest comparison stars. Any instrument, and needs no
              details of the telescope or camera, but does not predict the precision.
-spirit_tree  Decision tree trained on SPIRIT observations. Only valid for SPIRIT.
+spirit_tree  Decision tree trained on SPIRIT observations. Only valid for SPIRIT, and only kept to
+             compare with mphot.
 
 A model is prepared for a target once, then scores each position from the comparison stars that
 can be used there. Lower scores are better.
@@ -176,7 +178,7 @@ def prepare_model(target, comp_stars, config):
 
     Args and returns: As for SpiritTree.prepare
     """
-    return MODELS[config.get('precision_model', SpiritTree.name)].prepare(target, comp_stars, config)
+    return MODELS[config['precision_model']].prepare(target, comp_stars, config)
 
 
 def describe_score(result):

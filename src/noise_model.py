@@ -44,7 +44,7 @@ def import_mphot():
     except ImportError as error:
         raise ImportError(
             "The mphot precision model needs the mphot package and Python 3.11 or later. "
-            "Create the environment in environment.yml, or use the 'ranking' model."
+            "Create the environment in environment.yml, or use --precision ranking."
         ) from error
 
     for name in ('GRIDS_DIR', 'SYSTEM_RESPONSES_DIR'):
