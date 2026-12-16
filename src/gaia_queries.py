@@ -1,6 +1,7 @@
 import os
 import sqlite3
 import time
+from functools import lru_cache
 import numpy as np
 import requests.exceptions
 from astropy.table import Table
@@ -8,11 +9,37 @@ from coordinate_utils import get_current_julian_year, propagate_position, propag
 import logging
 
 DEFAULT_TEFF_FALLBACK = 3000.0
+DEFAULT_DB_PATH = '/gaia_database/gaia_dr3_unified_16jcut.db'
+GAIA_DR3_EPOCH = 2016.0
 
 # Where to find the magnitude in each catalogue band
 ARCHIVE_MAGS = {'J': 'tm.j_m', 'G': 'g.phot_g_mean_mag', 'BP': 'g.phot_bp_mean_mag', 'RP': 'g.phot_rp_mean_mag'}
 LOCAL_MAGS = {'J': 'j_m', 'G': 'phot_g_mean_mag', 'BP': '(phot_g_mean_mag - g_rp + bp_rp)',
               'RP': '(phot_g_mean_mag - g_rp)'}
+
+
+def local_database_path():
+    """Get where the local Gaia database should be: the environment variable GAIADATABASEPATH, or the default."""
+    return os.environ.get('GAIADATABASEPATH', DEFAULT_DB_PATH)
+
+
+def use_local_database(setting=None):
+    """
+    Decide whether to use the local Gaia database rather than the online archive.
+
+    Args:
+        setting: True or False to insist on one of them. None uses the database if there is one.
+
+    Raises:
+        FileNotFoundError: If the user chose the database, but it is not there
+    """
+    if setting is False:
+        return False
+    found = os.path.exists(local_database_path())
+    if not found and (setting or 'GAIADATABASEPATH' in os.environ):
+        raise FileNotFoundError(f"The local Gaia database was not found: {local_database_path()}. Correct "
+                                f"GAIADATABASEPATH, or set use_local_db to false to use the online archive.")
+    return found
 
 
 def _get_gaia():
@@ -51,6 +78,20 @@ def _teff_or_fallback(teff, gaia_id, config):
         f"Precision prediction will be approximate."
     )
     return teff_fallback
+
+
+def query_archive(adql):
+    """
+    Run a query on the Gaia archive, or get its result again if it was one of the last few.
+
+    The archive is often slow, and the optimiser and the plots need the same stars.
+    """
+    return _recent_query(adql).copy()
+
+
+@lru_cache(maxsize=8)
+def _recent_query(adql):
+    return launch_job_async_with_retry(adql)
 
 
 def launch_job_async_with_retry(adql, max_retries=9, base_wait=15):
@@ -210,8 +251,9 @@ def _build_target(gaia_id, config, ra, dec, pmra, pmdec, ref_epoch, teff, g_mag,
         mag: Magnitude in the configured band
 
     Returns:
-        dict with keys: ra, dec, pmra, pmdec, ref_epoch, j_m, mag, teff_val, j_estimated
+        dict with keys: ra, dec, pmra, pmdec, ref_epoch, g_mag, j_m, mag, teff_val, j_estimated
             ra, dec: Catalogue position at ref_epoch, not the current position
+            g_mag: Gaia G magnitude, or None if it is missing
             j_m: 2MASS J magnitude, or None if it is missing and not needed
             mag: Magnitude in the configured band
             j_estimated: True if J was estimated from G+Teff, False if from 2MASS
@@ -249,6 +291,7 @@ def _build_target(gaia_id, config, ra, dec, pmra, pmdec, ref_epoch, teff, g_mag,
         'pmra': _float_or_none(pmra) or 0.0,
         'pmdec': _float_or_none(pmdec) or 0.0,
         'ref_epoch': ref_epoch,
+        'g_mag': g_mag,
         'j_m': j_m,
         'mag': j_m if band == 'J' else mag,
         'teff_val': _teff_or_fallback(teff, gaia_id, config),
@@ -286,7 +329,7 @@ def _get_target_properties_archive(gaia_id, config=None):
       ON g.source_id = tm.source_id
     WHERE g.source_id = {gaia_id}
     """
-    result = launch_job_async_with_retry(adql_tmass)
+    result = query_archive(adql_tmass)
 
     if len(result) == 0:
         raise ValueError(f"Target star {gaia_id} not found in Gaia DR2")
@@ -296,10 +339,6 @@ def _get_target_properties_archive(gaia_id, config=None):
     return _build_target(gaia_id, config, row['ra'], row['dec'], row['pmra'], row['pmdec'],
                          _float_or_none(row['ref_epoch']) or 2015.5, row['teff_val'], row['phot_g_mean_mag'],
                          row['j_m'], row[ARCHIVE_MAGS[band].split('.')[1]])
-
-
-DEFAULT_DB_PATH = '/gaia_database/gaia_dr3_unified_16jcut.db'
-GAIA_DR3_EPOCH = 2016.0
 
 
 def _check_band_available(error, band):
@@ -324,7 +363,7 @@ def get_target_properties_local(gaia_id, config):
     Raises:
         ValueError: If target not found, or its magnitude cannot be determined
     """
-    db_path = os.environ.get('GAIADATABASEPATH', DEFAULT_DB_PATH)
+    db_path = local_database_path()
 
     # Determine which declination shard to query by doing a full-sky check.
     # We don't know dec yet, so query all shards until the source is found.
@@ -379,6 +418,8 @@ def _query_archive(ra, dec, half_width, half_height, band, exclude_id=None, max_
     Returns:
         Astropy Table sorted by magnitude, with positions at each star's ref_epoch
     """
+    # Rounded (to 4 mas), so that the target's motion during a run does not make each query different
+    ra, dec = round(float(ra), 6), round(float(dec), 6)
     ra_half_width, min_dec, max_dec = _search_limits(ra, dec, half_width, half_height)
     mag = ARCHIVE_MAGS[band]
     # Inner joins intentional here: stars without confirmed J mags are excluded.
@@ -397,7 +438,7 @@ def _query_archive(ra, dec, half_width, half_height, band, exclude_id=None, max_
           {f'AND g.source_id != {exclude_id}' if exclude_id is not None else ''}
         ORDER BY {mag} ASC
         """
-    stars = launch_job_async_with_retry(adql)
+    stars = query_archive(adql)
     stars['mag'] = stars[mag.split('.')[1]]
     return stars
 
@@ -427,7 +468,7 @@ def _query_local(ra, dec, half_width, half_height, band, exclude_id=None, max_ma
 
     # Iterate over all declination shards that overlap the search box
     dec_floors = np.arange(np.floor(min_dec), np.ceil(max_dec) + 1, 1)
-    conn = sqlite3.connect(os.environ.get('GAIADATABASEPATH', DEFAULT_DB_PATH))
+    conn = sqlite3.connect(local_database_path())
     rows = []
     for low, high in zip(dec_floors[:-1], dec_floors[1:]):
         shard = f"{int(low)}_{int(high)}"
@@ -444,7 +485,7 @@ def _query_local(ra, dec, half_width, half_height, band, exclude_id=None, max_ma
     table['source_id'] = np.array(columns[0], dtype=np.int64)
     for name, column in zip(('ra', 'dec', 'pmra', 'pmdec', 'mag', 'teff_val'), columns[1:]):
         table[name] = np.array(column, dtype=float)  # None becomes NaN
-    table['ref_epoch'] = GAIA_DR3_EPOCH
+    table['ref_epoch'] = np.full(len(table), GAIA_DR3_EPOCH)
     if band == 'J':
         table['j_m'] = table['mag']
     table.sort('mag')
@@ -497,6 +538,24 @@ def get_field_jmag(gaia_id, config, expansion_factor=1.0, use_local_db=True, max
         raise ValueError(f"No comparison stars with {_band(config)} magnitudes found "
                          f"for field RA={ra:.3f}, Dec={dec:.3f}")
     return _drop_distant_stars(_move_to_epoch(stars, get_current_julian_year()), ra, dec, half_width, half_height)
+
+
+def get_nearby_stars(gaia_id, ra, dec, radius, use_local_db=True):
+    """
+    Find every star close to a target, whether or not it is in 2MASS.
+
+    Args:
+        gaia_id: Gaia DR2 source_id of the target, which is not included
+        ra, dec: Current position of the target (degrees)
+        radius: Half-size of the box on the sky to search (degrees)
+        use_local_db: Use the local database (default) rather than the Gaia TAP archive. It leaves
+                      out most stars fainter than J = 16.
+
+    Returns:
+        Astropy Table with columns including source_id, ra, dec (at the current epoch) and mag (Gaia G)
+    """
+    query = _query_local if use_local_db else _query_archive
+    return _move_to_epoch(query(ra, dec, radius, radius, 'G', exclude_id=gaia_id), get_current_julian_year())
 
 
 def get_bright_stars(ra, dec, half_width, half_height, band, brightest, epoch, use_local_db=True):

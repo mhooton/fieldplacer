@@ -14,9 +14,11 @@
    - Testing positions across the detector at configurable grid spacing using parallel processing
    - Filtering comparison stars by magnitude range and detector boundaries
    - Checking for bad pixel contamination in apertures
+   - Leaving out comparison stars whose apertures overlap the target's, or each other's
    - Computing predicted precision with [mphot](https://github.com/ppp-one/mphot)
    - Selecting the position that maximizes precision while staying far from bad pixels and edges
-4. **Generates visualizations and reports** showing optimal positioning strategy
+4. **Warns about other stars** that put light in the target's aperture
+5. **Generates visualizations and reports** showing optimal positioning strategy
 
 ## Installation
 
@@ -25,7 +27,9 @@ conda env create -f environment.yml
 conda activate goibniu-mphot
 ```
 
-This needs Python 3.11 or later, because of mphot. `requirements.txt` describes the older environment, which does not have mphot and so only works with `--precision ranking` or `--precision spirit_tree`. Photutils and twirl are only needed to describe an instrument from an image.
+This needs Python 3.11 or later, because of mphot. Photutils and twirl are only needed to describe an instrument from an image.
+
+Stars come from the online Gaia archive, so nothing else needs to be set up. See [Star catalogue](#star-catalogue) if you want to work offline.
 
 To run the tests, which need mphot but no network or server access:
 
@@ -48,23 +52,21 @@ goibniu/
 │   ├── noise_model.py                   # Precision from mphot
 │   ├── paths.py                         # Directory path definitions
 │   ├── config.py                        # Configuration loading
-│   ├── credentials.py                   # Server credentials (add to .gitignore)
-│   ├── gaia_queries.py                  # Gaia DR2 catalogue queries
+│   ├── gaia_queries.py                  # Star catalogue queries
+│   ├── blends.py                        # Finds stars that put light in the target's aperture
 │   ├── coordinate_utils.py              # Coordinate transformations and WCS
-│   ├── bad_pixel_handling.py            # Bad pixel map management
+│   ├── bad_pixel_handling.py            # Bad pixel maps
 │   ├── comparison_star_selection.py     # Comparison star filtering logic
-│   ├── precision_prediction.py          # Model inference and magnitude conversions
 │   ├── optimization.py                  # Position optimization with parallelization
 │   ├── visualization.py                 # Plot generation
 │   ├── batch_processing.py              # Batch mode and resume functionality
 │   └── utils.py                         # Utility functions
 ├── configs/
-│   ├── config.json
-│   └── precision_prediction_model.joblib
+│   └── config.json
 ├── ref_images/
 │   └── spirit.fits                      # Reference FITS for detector WCS
 ├── BPMs/
-│   └── 1_BadPixelMap_YYYYMMDD.fits     # Downloaded bad pixel maps
+│   └── 1_BadPixelMap_20251217.fits     # Bad pixel maps
 ├── target_lists/
 │   └── targets.txt                      # Target lists for batch processing
 └── runs/
@@ -83,12 +85,11 @@ The codebase is modularized into functional components:
 
 - **paths.py**: Centralizes all directory path definitions (configs, BPMs, reference images, output runs)
 - **config.py**: Loads JSON configuration and extracts detector parameters from reference FITS
-- **credentials.py**: Stores server credentials (excluded from git)
-- **gaia_queries.py**: Handles Gaia DR2 queries with proper motion propagation and 2MASS crossmatching
+- **gaia_queries.py**: Handles Gaia queries with proper motion propagation and 2MASS crossmatching
+- **blends.py**: Finds stars that put light in the target's aperture
 - **coordinate_utils.py**: WCS creation, sky-to-pixel transformations, proper motion propagation
-- **bad_pixel_handling.py**: Downloads latest BPM from server via SSH, loads BPM, checks aperture contamination
-- **comparison_star_selection.py**: Filters comparison stars by magnitude, position, and bad pixel contamination
-- **precision_prediction.py**: Handles magnitude conversions, and runs the old Decision Tree model
+- **bad_pixel_handling.py**: Loads bad pixel maps, checks apertures for bad pixels
+- **comparison_star_selection.py**: Filters comparison stars by magnitude, position, overlap and bad pixels
 - **optimization.py**: Parallelized grid search across detector positions
 - **visualization.py**: Creates sky survey visualizations and precision maps
 - **batch_processing.py**: Manages batch runs, CSV summaries, and resume functionality
@@ -148,7 +149,8 @@ Sp0000-0533  00003477-0533070 2443091236074493824  0.1449558  -5.5520516 ...
 
 **Instrument:**
 - `--instrument NAME` - Use a profile from `instruments/` (or a path to one). Default: SPIRIT
-- `--precision {mphot,ranking,spirit_tree}` - Use a different precision model from the profile's
+- `--precision {mphot,ranking}` - Use a different precision model from the profile's
+- `--bad-pixel-map FILE` - Use this bad pixel map instead of the instrument's
 - `--rotate DEGREES` - Turn the detector from its usual orientation, from north through east
 
 ## Other Instruments
@@ -208,11 +210,8 @@ Goibniu assumes that the detector always has the same orientation. If your mount
 |---|---|---|
 | `mphot` | Telescope, camera and throughput | Precision, exposure time and sources of noise |
 | `ranking` | Only the detector, band and aperture | The position with the brightest comparison stars, but no precision |
-| `spirit_tree` | SPIRIT | Precision, from a Decision Tree trained on SPIRIT data. Only kept to compare with `mphot` |
 
 `mphot` calculates the noise of the target and of each comparison star, and leaves out comparison stars that would saturate. `mphot` and `ranking` treat positions within 1% (or 0.01 mag) of the best as equally good, and choose the one furthest from bad pixels and edges.
-
-`mphot` is used for SPIRIT too. `--precision spirit_tree` gives the Decision Tree's results, as in versions before December 2026.
 
 ### Using the predicted precision
 
@@ -228,7 +227,11 @@ The comparisons hardly depend on the details of the instrument. In predictions f
 
 Absolute values need a profile that matches your instrument. They also leave out slow trends from the atmosphere, the detector and the star itself. To check them, compare with real light curves (`tools/check_noise_model.py` does this for SPECULOOS pipeline files), and adjust `throughput.scale` if stars are fainter than predicted. The `setup_instrument.py` program offers to do this from an image.
 
-`--precision spirit_tree` should not be used for bright targets, as it is not reliable for them.
+### Other stars in the target's aperture
+
+Goibniu warns you about any star that adds at least 1% to the light in the target's aperture. Moving the target on the detector does not help, but you may want a smaller aperture or better seeing, and such a star makes transits look shallower. Its light is not included in the predicted precision.
+
+The fraction is an estimate. It compares the stars in the Gaia G band, not in your filter, and assumes the typical seeing in the instrument's profile. Pairs too close for Gaia to separate are not found.
 
 ### Throughput
 
@@ -240,77 +243,49 @@ Give the throughput of the mirrors, lenses and detector as the name of a supplie
 
 With `--instrument`, or `"instrument": "NAME"` in this file, only `runs_dir`, `use_local_db` and `teff_fallback` are used, and everything else comes from the profile.
 
+Results go in `runs/`. To put them somewhere else, set `runs_dir` here or the environment variable `GOIBNIU_RUNS_DIR`.
+
 ```json
 {
-  "use_latest_BPM": true,
+  "teff_fallback": 3000.0,
   "reference_image": "spirit.fits",
   "detector": {
-    "bad_pixel_map_path": "1_BadPixelMap.fits",
+    "bad_pixel_map_path": "1_BadPixelMap_20251217.fits",
     "edge_padding_pixels": 10
-  },
-  "aperture": {
-    "radius_pixels": 15
-  },
-  "optimization": {
-    "grid_spacing_pixels": 3
   },
   "comparison_star_limits": {
     "fainter_limit": 4.2,
     "brighter_limit": -0.6
   },
-  "j_to_zyj_conversion": {
-    "slope": 0.9159,
-    "intercept": 0.122
+  "aperture": {
+    "radius_pixels": 6
   },
-  "quadratic_fit_coefficients": [0.03799352, -0.72984788, 0.36124136]
+  "optimization": {
+    "grid_spacing_pixels": 3
+  }
 }
 ```
 
 **Note:** `reference_image` and `bad_pixel_map_path` should be filenames only (not full paths). The code automatically looks in `ref_images/` and `BPMs/` directories.
 
-## Credentials Setup (Optional)
+## Star Catalogue
 
-For automatic BPM download from the server, create `src/credentials.py`:
-```python
-# src/credentials.py
-SFTP_HOST = "your.server.here"
-SFTP_USERNAME = "your_username"
-SFTP_BASE_PATH = "/path/to/pipeline/output"
-SFTP_TELESCOPE = "telescope_name"
-```
+Goibniu uses the online Gaia archive, unless you have a local database. The archive can be slow, and at times it fails. Goibniu then tries again, waiting longer each time.
 
-Add to `.gitignore`:
-```
-src/credentials.py
-```
+For a few targets, the archive is all you need. For long target lists, a local database saves a lot of time.
 
-If credentials are not provided, the tool will use the most recent BPM from the `BPMs/` directory.
+With a local database, goibniu needs no network to choose positions. Set the environment variable `GAIADATABASEPATH` to where it is. `"use_local_db": false` in `config.json` goes back to the archive. The database must be in SQLite, with one table for each degree of declination (named `-61_-60`, for example), and these columns:
 
+| Column | Meaning |
+|---|---|
+| `source_id`, `dr2_source_id` | Gaia DR3 and DR2 IDs. Targets are looked up by their DR2 ID |
+| `ra`, `dec`, `pmra`, `pmdec` | Position at epoch 2016.0 (degrees) and proper motion (mas/year) |
+| `phot_g_mean_mag`, `g_rp`, `bp_rp` | Gaia G magnitude, and G−RP and BP−RP colours |
+| `teff_gspphot` | Temperature (K) |
+| `j_m` | 2MASS J magnitude |
 
----
+Give targets by their Gaia DR2 ID. Some stars have a different ID in DR3 or DR4.
 
-## Decision Tree Summary
-```
-Command-line --download-bpm specified?
-├─ Yes → Use command-line value
-└─ No → Use config['use_latest_BPM']
-
-use_latest_BPM == True?
-├─ Yes → Credentials available?
-│   ├─ Yes → Download attempt
-│   │   ├─ Success → Use downloaded BPM ✓
-│   │   └─ Fail → Continue to fallback
-│   └─ No → Continue to fallback
-└─ No → config['detector']['bad_pixel_map_path'] exists?
-    ├─ Yes → Use that path ✓
-    └─ No → Continue to fallback
-
-Fallback: Find local BPM
-├─ Dated BPMs exist? → Use most recent ✓
-├─ Any .fits files exist? → Use first one ✓
-└─ No files found → ERROR ✗
-
-```
 ## Outputs
 
 ### Single Target Mode
@@ -336,7 +311,6 @@ Creates directory: `runs/{gaia_id}_{YYYYMMDD}/`
   "n_comparison_stars": 5,
   "combined_mag": 12.34,
   "target_jmag": 10.5,
-  "target_zyj": 10.6,
   "target_teff": 3500.0,
   "distance_to_hazard": 25.3,
   "reference_image": "spirit.fits",
@@ -366,7 +340,7 @@ Creates directory: `runs/{gaia_id}_{YYYYMMDD}/`
 - Green X: detector center position
 - RA/Dec axes for absolute positioning
 
-The directory name also has any `--instrument`, `--precision` and `--rotate` options. The JSON file also has the instrument, precision model, catalogue band, target magnitude in that band and the comparison stars' Gaia IDs, plus the exposure time and sources of noise for `mphot`. `precision` is `null` for `ranking`, and `target_zyj` is `null` for instruments other than SPIRIT.
+The directory name also has any `--instrument`, `--precision` and `--rotate` options. The JSON file also has the instrument, precision model, catalogue band, target magnitude in that band, the comparison stars' Gaia IDs and any stars that put light in the target's aperture, plus the exposure time and sources of noise for `mphot`. `precision` is `null` for `ranking`.
 
 ### Batch Processing Mode
 Creates directory: `runs/batch_{YYYYMMDD}/`
@@ -381,7 +355,7 @@ Records batch configuration for consistency when resuming:
   "target_list": "targets.txt",
   "bad_pixel_map": "1_BadPixelMap_20250119.fits",
   "reference_image": "spirit.fits",
-  "aperture_radius": 15,
+  "aperture_radius": 6,
   "grid_spacing": 3,
   "edge_padding": 10,
   "detector_width": 1024,
@@ -404,7 +378,6 @@ Consolidated results for all targets with columns:
 - `n_comparison_stars` - Number of usable comparison stars
 - `combined_mag` - Combined magnitude of comparison stars
 - `target_jmag` - Target J-band magnitude
-- `target_zyj` - Target zYJ filter magnitude
 - `target_teff` - Target effective temperature (K)
 - `distance_to_hazard` - Distance to nearest bad pixel or edge (pixels)
 - `reference_image` - Reference FITS file used
@@ -412,6 +385,7 @@ Consolidated results for all targets with columns:
 - `processing_time_seconds` - Processing time per target
 - `error_message` - Error description (if failed)
 - `instrument`, `precision_model`, `band`, `target_mag`, `exposure_time_s`, `bin_minutes`, `rotate_deg` - Settings used, and the exposure time that mphot chose
+- `blended_light` - Light from other stars in the target's aperture, as a fraction of the target's (empty if it could not be checked)
 
 **3. Individual Target Directories** (`{gaia_id}_{YYYYMMDD}/`)
 
@@ -468,12 +442,12 @@ The code validates that critical parameters match between original and resumed r
 - Detector dimensions
 - Instrument settings and precision model
 
-Batches started before SPIRIT moved to mphot have precisions from the Decision Tree, so they cannot be resumed with mphot. Start a new batch instead.
+Batches from before December 2026 have precisions from an older model, so they cannot be resumed. Start a new batch instead.
 
 **If parameters differ**, the code will error with a message like:
 ```
 ERROR: Configuration mismatch detected:
-  - Aperture radius: 10 vs 15
+  - Aperture radius: 8 vs 6
   - Grid spacing: 5 vs 3
 
 Cannot resume batch with different parameters.
@@ -484,38 +458,17 @@ Use --force-config to override (not recommended).
 
 ### Bad Pixel Map Consistency
 
-When resuming, the code **always uses the original bad pixel map** from the initial run, even if:
-- `use_latest_BPM: true` in config
-- A newer BPM is available on the server
-- You're resuming days later
+When resuming, the code **always uses the original bad pixel map** from the initial run, even if `config.json` or `--bad-pixel-map` gives another. This ensures all targets in a batch use identical bad pixel maps.
 
-This ensures all targets in a batch use identical bad pixel maps for consistency.
+## Bad Pixel Maps
 
-## Bad Pixel Map Management
+A bad pixel map is a FITS image of the same size as the detector, with 0 for good pixels and anything else for bad. Relative paths are in `BPMs/`. These are used, in this order:
 
-### Automatic Download from Server
+1. `--bad-pixel-map FILE`
+2. `detector.bad_pixel_map_path` in `config.json` (SPIRIT only)
+3. `detector.bad_pixel_map` in the instrument's profile
 
-When `use_latest_BPM: true` in config:
-
-1. Connects to server via SSH using stored keys
-2. Searches for latest bad pixel map:
-   - Checks `{base_path}/v2/{telescope}/output/{YYYYMMDD}/reduction/1_BadPixelMap.fits`
-   - Tries v2, then v3 for each date
-   - Goes back in time from yesterday to cutoff date (default: 2021-01-01)
-3. Downloads to `BPMs/1_BadPixelMap_{YYYYMMDD}.fits`
-4. Falls back to `bad_pixel_map_path` if download fails
-
-**Requirements:**
-- SSH key authentication already set up for the server
-- `paramiko` Python package installed
-- Credentials configured in `src/credentials.py`
-
-### Manual Bad Pixel Map
-
-When `use_latest_BPM: false`:
-- Uses file specified in `detector.bad_pixel_map_path`
-- File should be in `BPMs/` directory
-- FITS format: 0 = good pixel, 1 = bad pixel
+Without one, every pixel is assumed to be good. Bad pixels change with time, so use a recent map. The SPIRIT map supplied here is an example, from December 2025.
 
 ## Algorithm Details
 
@@ -535,6 +488,7 @@ When `use_latest_BPM: false`:
      - Magnitude range relative to target
      - Position on detector (fully within bounds)
      - Clean apertures (no bad pixels)
+     - Apertures that do not overlap the target's, or that of a brighter comparison star
    - Calculates precision using mphot
 
 4. **Selection**: Chooses position with:
@@ -550,14 +504,6 @@ To put the target on the optimal pixel, point the detector center at `detector_c
 ### Precision Prediction
 
 mphot calculates the photon noise, scintillation, sky, dark current and read noise of the target and of each comparison star, which are then combined. See [Precision models](#precision-models).
-
-`--precision spirit_tree` uses a trained Decision Tree regressor instead, with features:
-- Number of comparison stars
-- Target zYJ magnitude
-- Combined magnitude of comparison stars
-- Target effective temperature
-
-Model file: `configs/precision_prediction_model.joblib`
 
 ## Troubleshooting
 
@@ -584,17 +530,14 @@ Model file: `configs/precision_prediction_model.joblib`
 - The usual cause is a `GAIN` that is not in electrons per ADU. `ref_images/spirit.fits` is an example: it gives 1.1, but the true value is about 5.1, and its read noise and dark current are too low by the same factor
 
 **"Target star not found in query results"**
-- Gaia DR2 ID may be incorrect
+- Gaia DR2 ID may be incorrect. Some stars have a different ID in DR3 or DR4
 - Target may not have 2MASS crossmatch (required for J-band magnitude)
 
-**SSH connection fails for BPM download**
-- Verify SSH key authentication is set up for the server
-- Check `credentials.py` has correct hostname and username
-- Set `use_latest_BPM: false` and use local bad pixel map
+**"The local Gaia database was not found"**
+- `GAIADATABASEPATH` is set, or `use_local_db` is true, but there is no file there. Correct it, or set `use_local_db` to false
 
-**"Object of type PosixPath is not JSON serializable"**
-- Path objects need converting to strings before JSON serialization
-- This has been fixed in the modularized version
+**"Gaia archive returned transient error"**
+- The archive is having problems. Goibniu tries again by itself, but you may need to wait, or use a [local database](#star-catalogue)
 
 **Visualization shows wrong orientation**
 - Survey image orientation may differ from detector
@@ -615,17 +558,13 @@ Model file: `configs/precision_prediction_model.joblib`
 - Check `error_message` column in CSV for details
 - Use `--skip-failed` on subsequent resumes to stop retrying persistent failures
 
-**Gaia password warnings appearing multiple times**
-- This is harmless - one warning per parallel worker
-- Suppress with `warnings.filterwarnings('ignore', message='.*passwords.*inactivated.*')` at top of `gaia_queries.py`
-
 ## Performance Notes
 
 - **Parallelization**: Grid search uses all CPU cores via `joblib`. Typical speedup: 4-8× on modern multi-core systems
 - **Grid spacing**: Smaller values (1-2 pixels) are more thorough but slower. Values of 3-5 pixels provide good balance
 - **Detector size**: Processing time scales with detector area and grid density. Typical 1024×1280 detector with spacing=3 takes ~30-60 seconds per target on modern hardware
 - **Batch processing**: Processes targets sequentially. Use batch mode for unattended overnight runs
-- **Gaia queries**: Can be slow (several minutes per target) due to complex joins with 2MASS. This is the main bottleneck, not the grid search
+- **Gaia queries**: The online archive can take from seconds to several minutes per target, mainly due to matching with 2MASS. A [local database](#star-catalogue) avoids this
 
 ## Citation
 
@@ -634,3 +573,7 @@ If you use this tool in published research, please cite:
 - 2MASS catalog (Skrutskie et al. 2006)
 - mphot (Pedersen et al. 2024), if you used the `mphot` model
 - SPECULOOS project (Delrez et al. 2018)
+
+## Licence
+
+BSD 3-clause (see `LICENSE`). The throughput curves in `instruments/curves/` come from mphot, and are under its MIT licence.

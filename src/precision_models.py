@@ -2,12 +2,9 @@
 The models that can score a detector position. Choose one with precision.model in an instrument
 profile, or --precision on the command line:
 
-mphot        Noise calculated by mphot for the target and each comparison star. Any instrument.
-             This is the usual choice, including for SPIRIT.
-ranking      Prefers positions with the brightest comparison stars. Any instrument, and needs no
-             details of the telescope or camera, but does not predict the precision.
-spirit_tree  Decision tree trained on SPIRIT observations. Only valid for SPIRIT, and only kept to
-             compare with mphot.
+mphot    Noise calculated by mphot for the target and each comparison star. This is the usual choice.
+ranking  Prefers positions with the brightest comparison stars. Needs no details of the telescope or
+         camera, but does not predict the precision.
 
 A model is prepared for a target once, then scores each position from the comparison stars that
 can be used there. Lower scores are better.
@@ -15,27 +12,21 @@ can be used there. Lower scores are better.
 import logging
 
 import numpy as np
-import pandas as pd
 
 from noise_model import MphotNoise, ensemble_noise
-from precision_prediction import convert_j_to_zyj, prediction_from_DT
 from utils import to_float
 
 logger = logging.getLogger(__name__)
 
 
-class SpiritTree:
-    """Decision tree trained on SPIRIT observations."""
+class Ranking:
+    """Ranks positions by the combined brightness of the comparison stars."""
 
-    name = 'spirit_tree'
-    predicts_precision = True
-    score_unit = 'precision'
-    # The tree gives exactly the same precision over large areas, so only exact ties count
-    tolerance = 0.0
-
-    def __init__(self, target_zyj, target_teff):
-        self.target_zyj = target_zyj
-        self.target_teff = target_teff
+    name = 'ranking'
+    predicts_precision = False
+    score_unit = 'mag'
+    # Positions with nearly equal scores are equally good, so the safest of them is chosen
+    tolerance = 0.01
 
     @classmethod
     def prepare(cls, target, comp_stars, config):
@@ -51,9 +42,7 @@ class SpiritTree:
             model, comp_stars: Model, and the comparison stars it can use. Selections passed to
                                score must be indices into this table.
         """
-        if target['teff_val'] is None:
-            raise ValueError("Target star has no effective temperature — cannot run Decision Tree prediction.")
-        return cls(to_float(convert_j_to_zyj(target['mag'], config)), target['teff_val']), comp_stars
+        return cls(), comp_stars
 
     def score(self, selection):
         """
@@ -65,36 +54,6 @@ class SpiritTree:
         Returns:
             Dictionary with score and precision (None if the model does not predict it)
         """
-        features = pd.DataFrame({
-            'Comp stars': [selection['n_valid']],
-            'zYJ mag': [self.target_zyj],
-            'Combined mag': [to_float(selection['combined_mag'])],
-            'Teff': [self.target_teff]
-        })
-        precision = to_float(prediction_from_DT(features))
-        return {'score': precision, 'precision': precision}
-
-    def details(self, selection):
-        """Extra results to save for the chosen position."""
-        return {}
-
-
-class Ranking:
-    """Ranks positions by the combined brightness of the comparison stars."""
-
-    name = 'ranking'
-    predicts_precision = False
-    score_unit = 'mag'
-    # Positions with nearly equal scores are equally good, so the safest of them is chosen
-    tolerance = 0.01
-
-    @classmethod
-    def prepare(cls, target, comp_stars, config):
-        """As for SpiritTree.prepare."""
-        return cls(), comp_stars
-
-    def score(self, selection):
-        """As for SpiritTree.score."""
         return {'score': to_float(selection['combined_mag']), 'precision': None}
 
     def details(self, selection):
@@ -129,7 +88,7 @@ class Mphot:
 
     @classmethod
     def prepare(cls, target, comp_stars, config):
-        """As for SpiritTree.prepare. Comparison stars that would saturate are left out."""
+        """As for Ranking.prepare. Comparison stars that would saturate are left out."""
         noise_model = MphotNoise(config)
         target_rate = float(noise_model.rates([target['mag']], [target['teff_val']])[0])
         target_budget, components = noise_model.star(target_rate)
@@ -158,7 +117,7 @@ class Mphot:
         return float(ensemble_noise(self.rates[stars], self.noises[stars]))
 
     def score(self, selection):
-        """As for SpiritTree.score."""
+        """As for Ranking.score."""
         precision = float(np.hypot(self.target_noise, self.comparison_noise(selection)))
         return {'score': precision, 'precision': precision}
 
@@ -169,14 +128,14 @@ class Mphot:
         return {'exposure_time_s': self.exposure_time, 'bin_minutes': self.bin_minutes, 'noise_budget': budget}
 
 
-MODELS = {model.name: model for model in (SpiritTree, Ranking, Mphot)}
+MODELS = {model.name: model for model in (Ranking, Mphot)}
 
 
 def prepare_model(target, comp_stars, config):
     """
     Set up the precision model chosen in the configuration for a target.
 
-    Args and returns: As for SpiritTree.prepare
+    Args and returns: As for Ranking.prepare
     """
     return MODELS[config['precision_model']].prepare(target, comp_stars, config)
 

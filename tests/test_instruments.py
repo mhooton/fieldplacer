@@ -29,6 +29,7 @@ from test_goibniu import HEIGHT, TARGET, WIDTH, GoibniuTestCase
 
 import bad_pixel_handling
 import batch_processing
+import blends
 import coordinate_utils
 import fits_reader
 import gaia_queries
@@ -177,11 +178,10 @@ class TestProfile(InstrumentTestCase):
             self.assertAlmostEqual(float(before[key]), float(after[key]), places=9)
 
     def test_settings_in_config_file_do_not_affect_other_instruments(self):
-        # config.json describes SPIRIT, so its aperture, limits and zYJ conversion must not be used
+        # config.json describes SPIRIT, so its aperture and limits must not be used
         config = self.profile_config()
         self.assertEqual(config['aperture']['radius_pixels'], 5)
         self.assertEqual(config['detector']['bad_pixel_map_path'], '')
-        self.assertNotIn('j_to_zyj_conversion', config)
         self.assertNotIn('reference_image', config)
         self.assertEqual(config['runs_dir'], str(self.runs))
 
@@ -205,7 +205,7 @@ class TestProfile(InstrumentTestCase):
             'no room': dict(aperture__radius_pixels=245),
             'not both': dict(detector__matrix_deg_per_pixel=[[1e-4, 0], [0, 1e-4]]),
             'longer than the longest': dict(exposure__min_s=50, exposure__max_s=10),
-            "only works with band 'J'": dict(precision__model='spirit_tree'),
+            'must be one of mphot, ranking': dict(precision__model='spirit_tree'),
             'format_version': dict(format_version=99),
         }
         for message, changes in cases.items():
@@ -773,7 +773,12 @@ class TestComparisonStars(InstrumentTestCase):
             bad_pixel_map = rng.random((500, 900)) < 0.003
             usable = [j for j in range(n) if 15 <= x[j] <= 885 and 15 <= y[j] <= 485 and
                       not bad_pixel_handling.aperture_contains_bad_pixels(x[j], y[j], 5, bad_pixel_map)]
-            expected = sorted(usable, key=lambda j: mags[j])[:4]
+            # Neither the target's aperture nor a brighter star's may overlap it
+            expected = []
+            for j in sorted(usable, key=lambda j: mags[j]):
+                others = [(450, 250), *((x[k], y[k]) for k in expected)]
+                if len(expected) < 4 and all(np.hypot(x[j] - a, y[j] - b) >= 10 for a, b in others):
+                    expected.append(j)
             result = select_comparison_stars(450, 250, x, y, mags, bad_pixel_map, config)
             self.assertEqual(result['selected_stars'], expected)
             self.assertEqual(result['n_valid'], len(expected))
@@ -781,9 +786,99 @@ class TestComparisonStars(InstrumentTestCase):
                 flux = np.sum(10 ** (-0.4 * mags[expected]))
                 self.assertAlmostEqual(result['combined_mag'], -2.5 * np.log10(flux))
 
+    def test_overlapping_stars_are_not_used(self):
+        config, good = self.profile_config(), np.zeros((500, 900), bool)  # the aperture radius is 5 pixels
+        for distance, expected in ((4, [1]), (9.9, [1]), (10, [0, 1])):
+            with self.subTest('close to the target', distance=distance):
+                result = select_comparison_stars(450, 250, [450 + distance, 100], [250, 100], [11.0, 12.0], good, config)
+                self.assertEqual(result['selected_stars'], expected)
+            with self.subTest('close to each other', distance=distance):
+                result = select_comparison_stars(450, 250, [100 + distance, 100], [100, 100], [12.0, 11.0], good, config)
+                self.assertEqual(result['selected_stars'], [1] if distance < 10 else [1, 0])
+
     def test_number_of_stars_can_be_changed(self):
         config = self.profile_config(comparison_star_limits__max_stars=9)
         self.assertEqual(self.optimise(config)['n_comparison_stars'], 9)
+
+
+class TestBlends(InstrumentTestCase):
+    """Stars that put light in the target's aperture, which has a radius of 3 arcsec in these profiles."""
+
+    def add_star(self, east, north=0.0, g=16.2, star_id=5, pmra=1000.0, pmdec=-500.0):
+        """Add a star at an offset from the target in arcseconds, moving with it by default. The target has G = 13.2."""
+        ra, dec = coordinate_utils.offset_to_sky(east / 3600, north / 3600, self.ra, self.dec)
+        conn = sqlite3.connect(self.dir / 'gaia.db')
+        conn.execute("INSERT INTO '-61_-60' VALUES (?, ?, ?, ?, ?, ?, ?, 3000, NULL, 0.5, 1.0)",
+                     (star_id, str(star_id), float(ra), float(dec), pmra, pmdec, g))
+        conn.commit()
+        conn.close()
+
+    def find(self, **changes):
+        config = self.profile_config(**changes)
+        return blends.find_blended_stars(TARGET, gaia_queries.get_target_properties(TARGET, config), config)
+
+    def test_light_in_aperture_matches_a_finely_sampled_star(self):
+        x, y = np.meshgrid(*[np.arange(-60, 60, 0.02)] * 2)
+        core = 1.5 / (2 * np.sqrt(2 ** (1 / 2.5) - 1))
+        star = (1 + (x ** 2 + y ** 2) / core ** 2) ** -2.5
+        star /= star.sum()
+        for distance in (0, 2, 3, 5, 10):
+            expected = star[np.hypot(x - distance, y) <= 3].sum()
+            self.assertAlmostEqual(blends.light_in_aperture(distance, 3, 1.5) / expected, 1, delta=0.01)
+
+    def test_close_star_is_reported(self):
+        self.assertEqual(self.find(), [])
+        # 3 mag fainter (6.3%), then 2 mag fainter (15.8%). The position is the current one, not the catalogue's.
+        self.add_star(0.5)
+        self.add_star(-0.2, 0.3, g=15.2, star_id=6)
+        brightest, other = self.find()
+        self.assertEqual((brightest['gaia_id'], other['gaia_id']), (6, 5))
+        self.assertAlmostEqual(brightest['distance_arcsec'], 0.36, delta=0.011)
+        self.assertAlmostEqual(other['light_fraction'], 0.063, delta=0.002)
+        self.assertAlmostEqual(brightest['light_fraction'], 0.158, delta=0.003)
+
+    def test_only_stars_that_matter_are_reported(self):
+        self.add_star(1.0, g=18.5)  # inside, but too faint
+        self.add_star(9.0, star_id=6)  # bright, but too far away
+        self.assertEqual(self.find(), [])
+        self.add_star(-9.0, g=7.2, star_id=7)  # so bright that its faint edges matter
+        (star,) = self.find()
+        self.assertEqual(star['gaia_id'], 7)
+
+    def test_star_that_the_target_is_moving_towards(self):
+        # The target moves by 1 arcsec/yr east and 0.5 south, so it was over 10 arcsec away from this star in 2016
+        years = coordinate_utils.get_current_julian_year() - 2016.0
+        self.add_star(years, -0.5 * years, pmra=0, pmdec=0)
+        (star,) = self.find()
+        self.assertLess(star['distance_arcsec'], 0.05)
+
+    def test_results_and_warning(self):
+        self.add_star(0.5)
+        path = self.save_profile(make_profile())
+        logging.disable(logging.NOTSET)
+        with self.assertLogs('blends', 'WARNING') as logs:
+            self.run_main('--instrument', path, '--target', str(TARGET), '--optimize', '--save')
+        self.assertIn('inside the aperture', logs.output[0])
+        self.assertIn('6% to the target', logs.output[0])
+        result = json.loads((self.runs / f'{TARGET}_{self.today}_test' / f'optimization_{TARGET}.json').read_text())
+        self.assertEqual([star['gaia_id'] for star in result['blended_stars']], [5])
+        self.assertNotIn(5, result['comparison_star_ids'])
+        with self.assertLogs('blends', 'WARNING'):
+            self.run_main('--instrument', path, '--target', str(TARGET), '--centered')
+
+    def test_field_with_no_stars_is_explained(self):
+        conn = sqlite3.connect(self.dir / 'gaia.db')
+        for (table,) in conn.execute("SELECT name FROM sqlite_master").fetchall():
+            conn.execute(f"DELETE FROM '{table}' WHERE source_id != {TARGET}")
+        conn.commit()
+        conn.close()
+        with self.assertRaisesRegex(ValueError, 'No comparison stars with RP magnitudes'):
+            self.optimise(self.profile_config())
+
+    def test_failed_check_does_not_stop_the_run(self):
+        with mock.patch.object(blends, 'get_nearby_stars', side_effect=ConnectionError('offline')):
+            self.assertIsNone(self.find())
+            self.assertIsNone(self.optimise(self.profile_config())['blended_light'])
 
 
 class TestRanking(InstrumentTestCase):
@@ -971,7 +1066,6 @@ class TestWithoutMphot(InstrumentTestCase):
         with mock.patch.dict(sys.modules, {'mphot': None}):
             self.optimise(self.profile_config())
             self.run_main('--target', str(TARGET), '--optimize', '--precision', 'ranking')
-            self.run_main('--target', str(TARGET), '--optimize', '--precision', 'spirit_tree')
 
 
 class TestSpirit(InstrumentTestCase):
@@ -987,20 +1081,6 @@ class TestSpirit(InstrumentTestCase):
         self.assertGreater(result['exposure_time_s'], 0)
         noise = np.sqrt(sum(value ** 2 for value in result['noise_budget'].values()))
         self.assertAlmostEqual(result['precision'], noise, delta=1e-3 * noise)
-        # J = 12 converted to zYJ, as before
-        self.assertAlmostEqual(result['target_zyj'], (12.0 - 0.122) / 0.9159)
-
-    def test_decision_tree_is_still_available(self):
-        tree = self.result('--precision', 'spirit_tree', label='_spirit_tree')
-        self.assertEqual(tree['precision_model'], 'spirit_tree')
-        self.assertNotIn('noise_budget', tree)
-        self.assertNotEqual(tree['precision'], self.result()['precision'])
-        self.assertAlmostEqual(tree['target_zyj'], (12.0 - 0.122) / 0.9159)
-
-        logging.disable(logging.NOTSET)
-        with self.assertLogs(predict_target_precision.logger, 'INFO') as logs:
-            self.run_main('--target', str(TARGET), '--precision', 'spirit_tree')
-        self.assertTrue(any('Decision Tree prediction' in line for line in logs.output))
 
     def test_settings_in_config_file_are_used(self):
         config = self.load_config(aperture={'radius_pixels': 9}, camera={'read_noise_e': 50},
@@ -1008,7 +1088,6 @@ class TestSpirit(InstrumentTestCase):
         self.assertEqual(config['aperture']['radius_pixels'], 9)
         self.assertEqual(config['optimization']['grid_spacing_pixels'], 80)
         self.assertEqual(config['detector']['bad_pixel_map_path'], str(self.clean_bpm))
-        self.assertIs(config['use_latest_BPM'], False)
         self.assertEqual(config['comparison_star_limits'],
                          {'fainter_limit': 3.0, 'brighter_limit': -0.6, 'max_stars': 4})
         # Everything else comes from the profile
@@ -1388,8 +1467,7 @@ class TestCommandLine(InstrumentTestCase):
     def test_mistakes_are_explained(self):
         path = self.save_profile(make_profile())
         self.assert_refused("No instrument called 'nosuch'", '--instrument', 'nosuch')
-        self.assert_refused('cannot be downloaded', '--instrument', path, '--download-bpm')
-        self.assert_refused("only works with band 'J'", '--instrument', path, '--precision', 'spirit_tree')
+        self.assert_refused('not found', '--instrument', path, '--bad-pixel-map', 'nosuch.fits')
 
     @unittest.skipUnless(HAS_MPHOT, 'needs mphot')
     def test_missing_curve_is_found_at_the_start(self):
@@ -1432,6 +1510,7 @@ class TestInstrumentBatch(InstrumentTestCase):
         good, failed = self.rows()
         self.assertEqual((good['status'], good['precision'], good['instrument'], good['band']),
                          ('SUCCESS', '', 'test', 'RP'))
+        self.assertEqual((good['blended_light'], failed['blended_light']), ('0', ''))
         self.assertEqual((failed['status'], failed['instrument']), ('FAILED', 'test'))
 
         self.target_list.write_text(f'a b {TARGET}\na b 1000\n')
@@ -1458,11 +1537,10 @@ class TestInstrumentBatch(InstrumentTestCase):
 
         # Its precisions are from the decision tree, so they must not be mixed with those from mphot
         output = self.run_main('--batch', str(self.target_list), '--optimize', '--resume', self.today)
-        self.assertIn('precision_model: mphot vs spirit_tree', output)
+        self.assertIn('precision_model: mphot vs decision tree', output)
         self.assertEqual(len(summary.read_text().splitlines()), 1)
 
-        self.run_main('--batch', str(self.target_list), '--optimize', '--resume', self.today,
-                      precision={'model': 'spirit_tree'})
+        self.run_main('--batch', str(self.target_list), '--optimize', '--resume', self.today, '--force-config')
         with open(summary) as f:
             reader = csv.DictReader(f)
             row = next(reader)

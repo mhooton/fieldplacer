@@ -21,10 +21,7 @@ logger = logging.getLogger(__name__)
 FORMAT_VERSION = 1
 
 BANDS = {'J': '2MASS J', 'G': 'Gaia G', 'BP': 'Gaia BP', 'RP': 'Gaia RP'}
-PRECISION_MODELS = ('mphot', 'ranking', 'spirit_tree')
-
-# Value of detector.bad_pixel_map that fetches the latest map from the SPECULOOS server
-SPECULOOS_SERVER = 'speculoos_server'
+PRECISION_MODELS = ('mphot', 'ranking')
 
 # Largest number of target positions to test by default. Sets the default grid spacing.
 MAX_DEFAULT_POSITIONS = 150_000
@@ -109,9 +106,6 @@ FIELDS = {f.name: f for f in (
           default=10.0),
     Field('precision.model', 'Precision model', '', str, choices=PRECISION_MODELS),
 )}
-
-# Settings that only the SPIRIT decision tree uses
-SPIRIT_TREE_KEYS = ('j_to_zyj_conversion', 'quadratic_fit_coefficients')
 
 # The orientation and scale can be given as this matrix instead of the three simpler settings
 MATRIX = 'detector.matrix_deg_per_pixel'
@@ -303,8 +297,7 @@ def find_problems(profile):
     if profile.get('format_version') != FORMAT_VERSION:
         problems.append(f"format_version must be {FORMAT_VERSION}, not {profile.get('format_version')}")
 
-    allowed = {*FIELDS, MATRIX, 'format_version', 'name', 'description', 'sources',
-               *(f'precision.{key}' for key in SPIRIT_TREE_KEYS)}
+    allowed = {*FIELDS, MATRIX, 'format_version', 'name', 'description', 'sources'}
     problems.extend(f"unknown setting '{name}'" for name in _setting_names(profile) if name not in allowed)
 
     for spec in FIELDS.values():
@@ -332,11 +325,6 @@ def find_problems(profile):
     model = get_value(profile, 'precision.model')
     if model == 'mphot':
         missing += missing_fields(profile, 'precision')
-    elif model == 'spirit_tree':
-        problems.extend(f"the spirit_tree model needs precision.{key}" for key in SPIRIT_TREE_KEYS
-                        if get_value(profile, f'precision.{key}') is None)
-        if profile.get('band') != 'J':
-            problems.append("the spirit_tree model only works with band 'J'")
     elif model is None:
         problems.append(f"precision.model is missing: choose from {', '.join(PRECISION_MODELS)}")
     problems.extend(f"{spec.name} is missing ({spec.label})" for spec in missing)
@@ -432,9 +420,9 @@ def default_grid_spacing(width, height):
 
 
 def bad_pixel_map_path(profile, name_or_path=None):
-    """Get the path of a profile's bad pixel map, or None if it has none or it is on the SPECULOOS server."""
+    """Get the path of a profile's bad pixel map, or None if it has none. Relative paths are in BPMs/."""
     value = name_or_path or get_value(profile, 'detector.bad_pixel_map')
-    if value is None or value == SPECULOOS_SERVER:
+    if value is None:
         return None
     path = Path(value).expanduser()
     return path if path.is_absolute() else BPM_DIR / path
@@ -472,7 +460,7 @@ def profile_to_config(profile, run_settings, precision_model=None, rotate=0.0):
         set_value(profile, 'optimization.grid_spacing_pixels', default_grid_spacing(width, height))
     limits = profile['comparison_star_limits']
     if limits.get('brighter_limit') is None:
-        # mphot works out which stars saturate. The other models need a limit to avoid them.
+        # mphot works out which stars saturate. The ranking model needs a limit to avoid them.
         limits['brighter_limit'] = -np.inf if model == 'mphot' else -0.6
 
     config = {key: run_settings[key] for key in ('runs_dir', 'use_local_db', 'teff_fallback') if key in run_settings}
@@ -484,8 +472,6 @@ def profile_to_config(profile, run_settings, precision_model=None, rotate=0.0):
         'instrument': profile['name'],
         'precision_model': model,
         'rotate_deg': float(rotate),
-        'speculoos_bad_pixel_maps': get_value(profile, 'detector.bad_pixel_map') == SPECULOOS_SERVER,
-        'use_latest_BPM': get_value(profile, 'detector.bad_pixel_map') == SPECULOOS_SERVER,
         'detector': {
             'width_pixels': width,
             'height_pixels': height,
@@ -498,7 +484,6 @@ def profile_to_config(profile, run_settings, precision_model=None, rotate=0.0):
                 'pc2_1': float(matrix[1, 0]), 'pc2_2': float(matrix[1, 1])},
         'field_of_view': field_of_view(matrix, width, height),
     })
-    config.update({key: profile['precision'][key] for key in SPIRIT_TREE_KEYS if key in profile['precision']})
     return config
 
 
@@ -539,7 +524,7 @@ class Draft:
     def to_profile(self, name):
         """Build the profile dictionary. It may not be valid yet."""
         profile = {'format_version': FORMAT_VERSION, 'name': name}
-        order = [*FIELDS, MATRIX, *(f'precision.{key}' for key in SPIRIT_TREE_KEYS)]
+        order = [*FIELDS, MATRIX]
         for setting in order:
             if self.values.get(setting) is not None:
                 value = self.values[setting]

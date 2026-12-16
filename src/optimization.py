@@ -7,6 +7,7 @@ import logging
 # Get logger for this module
 logger = logging.getLogger(__name__)
 
+from blends import find_blended_stars, total_light
 from bad_pixel_handling import aperture_contains_bad_pixels, distance_to_bad_pixels, distance_to_nearest_hazard
 from comparison_star_selection import (aperture_on_detector, calculate_expansion_factor, magnitude_limits,
                                        select_comparison_stars, stars_in_magnitude_range)
@@ -14,7 +15,7 @@ from coordinate_utils import (UnreachablePositionError, create_wcs, pixel_offset
                               propagate_to_now, sky_to_pixel)
 from gaia_queries import get_field_jmag, get_target_properties
 from precision_models import prepare_model
-from precision_prediction import convert_j_to_zyj
+from paths import short_path
 from utils import to_float, create_run_directory, output_suffix
 
 # Number of grid positions each worker tests at a time
@@ -139,6 +140,7 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
     target_teff = target['teff_val']
     if target['j_estimated']:
         logger.warning(f"Target J magnitude was estimated from G+Teff — precision prediction will be approximate")
+    blended = find_blended_stars(gaia_id, target, config)
 
     # Get comparison stars for the expanded field
     brightest, faintest = magnitude_limits(target_mag, config)
@@ -351,13 +353,13 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
         hdu.header['OPT_PREC'] = (best_result['score'], f'Optimal {score_name}')
 
         if 'reference_image' in config:
-            hdu.header['REFIMAGE'] = (str(config['reference_image']), 'Reference FITS image')
+            hdu.header['REFIMAGE'] = (short_path(config['reference_image']), 'Reference FITS image')
         hdu.header['INSTRUME'] = (config['instrument'], 'Instrument profile')
         hdu.header['PRECMODL'] = (model.name, 'Precision model')
         hdu.header['BAND'] = (band, 'Catalogue band')
         hdu.header['TARG_MAG'] = (float(target_mag), 'Target magnitude in this band')
         hdu.header['ROTATE'] = (config['rotate_deg'], 'Detector rotation added (deg)')
-        hdu.header['BADPXMAP'] = (str(config['detector']['bad_pixel_map_path']), 'Bad pixel map file')
+        hdu.header['BADPXMAP'] = (short_path(config['detector']['bad_pixel_map_path']), 'Bad pixel map file')
 
         # Coarse grid parameters
         hdu.header['APERTURE'] = (aperture_radius, 'Aperture radius (detector pixels)')
@@ -407,11 +409,12 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
         'target_offset_ra_arcsec': offset_ra_arcsec,
         'target_offset_dec_arcsec': offset_dec_arcsec,
         'target_jmag': None if target['j_m'] is None else float(target['j_m']),
-        'target_zyj': to_float(convert_j_to_zyj(target_mag, config)) if 'j_to_zyj_conversion' in config else None,
         'target_teff': target_teff,
         'target_mag': float(target_mag),
         'band': band,
         'precision_model': model.name,
+        'blended_stars': blended,
+        'blended_light': total_light(blended),
         'comparison_star_ids': [int(star) for star in comp_stars['source_id'][best_result['selected_stars']]],
         **model.details(best_result),
         'precision_map': precision_map

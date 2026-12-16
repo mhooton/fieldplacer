@@ -1,15 +1,18 @@
 import json
+from pathlib import Path
+
 import numpy as np
 import noise_model
 from fits_reader import find_image, matrix_from_wcs, read_wcs
-from instrument_profile import (ANGLES, FIELDS, MATRIX, SPIRIT_TREE_KEYS, check_profile, describe_matrix,
+from gaia_queries import use_local_database
+from instrument_profile import (ANGLES, FIELDS, MATRIX, bad_pixel_map_path, check_profile, describe_matrix,
                                 get_value, load_profile, profile_to_config, set_value)
-from paths import CONFIG_DIR, BPM_DIR, REF_IMAGE_DIR
+from paths import CONFIG_DIR, REF_IMAGE_DIR
 
 # Used when no instrument is chosen
 DEFAULT_INSTRUMENT = 'spirit'
 
-def load_config(config_path=None, instrument=None, precision_model=None, rotate=0.0):
+def load_config(config_path=None, instrument=None, precision_model=None, rotate=0.0, bad_pixel_map=None):
     """
     Load configuration from JSON file.
 
@@ -21,6 +24,7 @@ def load_config(config_path=None, instrument=None, precision_model=None, rotate=
         instrument: Name of an instrument profile. Default: config['instrument'], if it is set.
         precision_model: Precision model to use instead of the profile's
         rotate: Angle to turn the detector by, from north through east (degrees)
+        bad_pixel_map: Path to a bad pixel map to use instead of the instrument's
 
     Returns:
         Dictionary containing configuration parameters
@@ -40,6 +44,9 @@ def load_config(config_path=None, instrument=None, precision_model=None, rotate=
         # Without the instrument's name, as the folders have always been called this
         label = [precision_model, _rotation_label(rotate)]
     config['run_label'] = '_'.join(filter(None, label))
+    if bad_pixel_map:
+        config['detector']['bad_pixel_map_path'] = str(find_bad_pixel_map(bad_pixel_map))
+    config['use_local_db'] = use_local_database(config.get('use_local_db'))
 
     if config['precision_model'] == 'mphot':
         # Find any problem now, rather than once for each target
@@ -48,7 +55,14 @@ def load_config(config_path=None, instrument=None, precision_model=None, rotate=
             if isinstance(config['throughput'][curve], str):
                 noise_model.read_curve(noise_model.find_curve(config['throughput'][curve], kind))
     _print_detector(config, f"Instrument: {config['instrument']} ({config['precision_model']} model)")
+    print(f"Star catalogue: {'local Gaia database' if config['use_local_db'] else 'online Gaia archive'}")
     return config
+
+
+def find_bad_pixel_map(value):
+    """Get the path of a bad pixel map given by the user, who can also give just the name of one in BPMs/."""
+    path = Path(value).expanduser()
+    return path.resolve() if path.is_file() else bad_pixel_map_path({}, value)
 
 
 def _spirit_config(settings, config_path, precision_model, rotate):
@@ -68,7 +82,6 @@ def _spirit_config(settings, config_path, precision_model, rotate):
         value = get_value(settings, name)
         if value is not None and name not in (*ANGLES, 'detector.bad_pixel_map'):
             set_value(profile, name, value)
-    profile['precision'].update({key: settings[key] for key in SPIRIT_TREE_KEYS if key in settings})
 
     if 'reference_image' in settings:
         # Relative paths are in ref_images/
@@ -87,10 +100,11 @@ def _spirit_config(settings, config_path, precision_model, rotate):
     config = profile_to_config(profile, settings, precision_model, rotate)
     if 'reference_image' in settings:
         config['reference_image'] = reference_image
-    config['use_latest_BPM'] = settings.get('use_latest_BPM', False)
     bad_pixel_map = settings.get('detector', {}).get('bad_pixel_map_path')
     if bad_pixel_map:
-        config['detector']['bad_pixel_map_path'] = str(BPM_DIR / bad_pixel_map)
+        config['detector']['bad_pixel_map_path'] = str(bad_pixel_map_path({}, bad_pixel_map))
+    if settings.get('use_latest_BPM'):
+        print(f"WARNING: use_latest_BPM in {config_path} no longer does anything. Give the map with --bad-pixel-map")
     return config
 
 

@@ -14,8 +14,6 @@ in-bin   scatter between exposures within each bin, divided by the square root o
          This is the random noise that mphot predicts.
 binned   scatter of the binned light curve. This also includes slow systematic errors, which
          mphot does not predict.
-
-For SPIRIT, the decision tree's prediction for the target is also shown.
 """
 import argparse
 import sys
@@ -30,10 +28,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'src'))
 
 from config import load_config
 from coordinate_utils import sky_to_offset
-from gaia_queries import get_bright_stars
+from gaia_queries import get_bright_stars, use_local_database
 from noise_model import MphotNoise, ensemble_noise
-from precision_prediction import combined_mag, convert_j_to_zyj, prediction_from_DT
-from setup_instrument import use_local_database
 
 APERTURE = 'FLUX_5'  # twice the core radius, which loses little light
 N_COMPARISON = 10
@@ -132,13 +128,6 @@ def check_night(path, config, gain):
                'brightness': np.nanmedian(flux[star]) * gain / exposure / rates[star],
                'predicted': 1e3 * np.hypot(noise[star], ensemble_noise(rates[others], noise[others])),
                'in_bin': 1e3 * in_bin, 'binned': 1e3 * binned}
-        # The tree was only trained on targets, so it says nothing about other stars
-        if 'j_to_zyj_conversion' in config and is_target[star]:
-            chosen = np.array(others[:4])
-            row['tree'] = 1e3 * prediction_from_DT(pd.DataFrame({
-                'Comp stars': [len(chosen)], 'zYJ mag': [convert_j_to_zyj(mags[star], config)],
-                'Combined mag': [combined_mag(convert_j_to_zyj(mags[chosen], config))],
-                'Teff': [teffs[star]]}))
         rows.append(row)
     return pd.DataFrame(rows)
 

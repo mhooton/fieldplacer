@@ -14,7 +14,6 @@ The result is saved as instruments/NAME.json, and used with:
 import argparse
 import difflib
 import logging
-import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,8 +25,8 @@ import fits_reader
 import image_analysis
 import noise_model
 from bad_pixel_handling import read_bad_pixel_map
-from gaia_queries import DEFAULT_DB_PATH
-from instrument_profile import (ANGLES, BANDS, FIELDS, MATRIX, SPECULOOS_SERVER, Draft, bad_pixel_map_path, convert,
+from gaia_queries import use_local_database
+from instrument_profile import (ANGLES, BANDS, FIELDS, MATRIX, Draft, bad_pixel_map_path, convert,
                                 default_grid_spacing, describe_matrix, find_problems, missing_fields, profile_path,
                                 profile_to_config, save_profile)
 
@@ -53,11 +52,6 @@ class Image:
     header: Any
     wcs: Any = None  # plate solution
     fwhm: float = None  # pixels
-
-
-def use_local_database():
-    """Whether there is a local Gaia database to use instead of the online archive."""
-    return os.path.exists(os.environ.get('GAIADATABASEPATH', DEFAULT_DB_PATH))
 
 
 # --- Checking values as they are given ---
@@ -90,7 +84,7 @@ def check_value(name, text, draft):
         # Keep the names of supplied curves, so the profile works on other computers
         return value if path.is_relative_to(noise_model.CURVES_DIR) else str(path.resolve())
 
-    if name == 'detector.bad_pixel_map' and value != SPECULOOS_SERVER:
+    if name == 'detector.bad_pixel_map':
         path = Path(value).expanduser()
         path = path.resolve() if path.is_file() else bad_pixel_map_path({}, value)
         if not path.is_file():

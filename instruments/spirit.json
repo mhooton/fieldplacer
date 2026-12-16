@@ -4,7 +4,7 @@
   "detector": {
     "width_pixels": 1024,
     "height_pixels": 1280,
-    "bad_pixel_map": "speculoos_server",
+    "bad_pixel_map": "1_BadPixelMap_20251217.fits",
     "edge_padding_pixels": 10,
     "matrix_deg_per_pixel": [
       [
@@ -51,23 +51,14 @@
     "well_fill": 0.7
   },
   "precision": {
-    "model": "mphot",
-    "j_to_zyj_conversion": {
-      "slope": 0.9159,
-      "intercept": 0.122
-    },
-    "quadratic_fit_coefficients": [
-      0.03799352,
-      -0.72984788,
-      0.36124136
-    ]
+    "model": "mphot"
   },
   "sources": {
     "detector.width_pixels": "header (image size) of ref_images/spirit.fits",
     "detector.height_pixels": "header (image size) of ref_images/spirit.fits",
     "aperture.radius_pixels": "configs/config.json",
     "band": "configs/config.json",
-    "detector.bad_pixel_map": "SPECULOOS pipeline",
+    "detector.bad_pixel_map": "SPECULOOS pipeline, 2025-12-17",
     "detector.edge_padding_pixels": "configs/config.json",
     "optimization.grid_spacing_pixels": "configs/config.json",
     "comparison_star_limits.fainter_limit": "configs/config.json",
@@ -85,9 +76,7 @@
     "conditions.seeing_arcsec": "mphot 5d77712 examples",
     "exposure.well_fill": "mphot 5d77712 examples",
     "precision.model": "moved from the decision tree to mphot, December 2026",
-    "detector.matrix_deg_per_pixel": "header plate solution of ref_images/spirit.fits",
-    "precision.j_to_zyj_conversion": "configs/config.json",
-    "precision.quadratic_fit_coefficients": "configs/config.json"
+    "detector.matrix_deg_per_pixel": "header plate solution of ref_images/spirit.fits"
   },
   "description": "SPIRIT on SPECULOOS-South Callisto, zYJ filter"
 }

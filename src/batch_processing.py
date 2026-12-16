@@ -1,7 +1,7 @@
 from datetime import datetime
 import csv
 import json
-from paths import PROJECT_ROOT, get_runs_dir
+from paths import PROJECT_ROOT, get_runs_dir, short_path
 
 def _is_pipe_delimited(target_list_path):
     """
@@ -190,7 +190,6 @@ CSV_COLUMNS = [
     'n_comparison_stars',
     'combined_mag',
     'target_jmag',
-    'target_zyj',
     'target_teff',
     'distance_to_hazard',
     'reference_image',
@@ -203,7 +202,8 @@ CSV_COLUMNS = [
     'target_mag',
     'exposure_time_s',
     'bin_minutes',
-    'rotate_deg'
+    'rotate_deg',
+    'blended_light'
 ]
 
 
@@ -268,8 +268,8 @@ def save_batch_metadata(batch_dir, date_str, target_list_file, config):
         'batch_date': date_str,
         'created_timestamp': datetime.now().isoformat(),
         'target_list': target_list_file,
-        'bad_pixel_map': str(config['detector']['bad_pixel_map_path']),
-        'reference_image': str(config.get('reference_image', '')),
+        'bad_pixel_map': short_path(config['detector']['bad_pixel_map_path']),
+        'reference_image': short_path(config.get('reference_image')),
         'aperture_radius': config['aperture']['radius_pixels'],
         'grid_spacing': config['optimization']['grid_spacing_pixels'],
         'edge_padding': config['detector']['edge_padding_pixels'],
@@ -348,8 +348,8 @@ def load_and_validate_batch_metadata(batch_dir, config, force_config=False):
 
     original, current = metadata.get('instrument_settings'), _instrument_settings(config)
     if original is None:
-        # All batches recorded their instrument settings once mphot became the usual model
-        original = {'precision_model': 'spirit_tree'}
+        # Batches this old used a decision tree, which has been removed
+        original = {'precision_model': 'decision tree'}
         current = {'precision_model': config['precision_model']}
     for key in sorted({*original, *current}):
         if original.get(key) != current.get(key):

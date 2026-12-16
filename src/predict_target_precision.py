@@ -6,15 +6,13 @@ from pathlib import Path
 import argparse
 import time
 
-import warnings
-warnings.filterwarnings('ignore', message='Trying to unpickle estimator')
-
 import logging
 # Setup logging
 logging.getLogger('matplotlib.font_manager').setLevel(logging.WARNING)
 logger = logging.getLogger(__name__)
 
 # Load modules
+from blends import find_blended_stars
 from config import load_config
 from bad_pixel_handling import load_bad_pixel_map
 from comparison_star_selection import (calculate_expansion_factor, magnitude_limits, select_comparison_stars,
@@ -24,10 +22,9 @@ from batch_processing import (read_target_list, save_batch_metadata, initialize_
                               load_and_validate_batch_metadata, read_completed_targets)
 from gaia_queries import get_field_jmag, get_target_properties
 from optimization import optimize_target_position
-from paths import get_runs_dir
+from paths import PROJECT_ROOT, get_runs_dir, short_path
 from instrument_profile import PRECISION_MODELS, available_instruments
 from precision_models import describe_score, prepare_model
-from precision_prediction import convert_j_to_zyj, combined_mag, effective_mg, prediction_from_fit
 from utils import create_run_directory, labelled, to_float
 
 
@@ -73,7 +70,6 @@ def save_optimization_results(result, gaia_id, output_dir=None, config=None):
         'target_offset_ra_arcsec': float(result['target_offset_ra_arcsec']),
         'target_offset_dec_arcsec': float(result['target_offset_dec_arcsec']),
         'target_jmag': _number(result.get('target_jmag', 0)),
-        'target_zyj': _number(result.get('target_zyj', 0)),
         'target_teff': float(result.get('target_teff', 0)),
         'reference_image': str(result.get('reference_image', '')),
         'bad_pixel_map': str(result.get('bad_pixel_map', '')),
@@ -82,7 +78,7 @@ def save_optimization_results(result, gaia_id, output_dir=None, config=None):
     }
     serializable_result.update({key: result[key] for key in (
         'instrument', 'precision_model', 'band', 'target_mag', 'rotate_deg', 'exposure_time_s', 'bin_minutes',
-        'noise_budget', 'comparison_star_ids') if key in result})
+        'noise_budget', 'comparison_star_ids', 'blended_stars') if key in result})
 
     with open(output_path, 'w') as f:
         json.dump(serializable_result, f, indent=2)
@@ -120,10 +116,10 @@ def predict(gaia_id, config, bad_pixel_map, optimize=False, save_results=False,
         opt_result['status'] = 'SUCCESS'
         opt_result['timestamp'] = datetime.now().isoformat()
         opt_result['processing_time_seconds'] = processing_time
-        opt_result['reference_image'] = config.get('reference_image', '')
+        opt_result['reference_image'] = short_path(config.get('reference_image'))
         opt_result['instrument'] = config['instrument']
         opt_result['rotate_deg'] = config['rotate_deg']
-        opt_result['bad_pixel_map'] = config['detector'].get('bad_pixel_map_path', '')
+        opt_result['bad_pixel_map'] = short_path(config['detector']['bad_pixel_map_path'])
         opt_result['error_message'] = ''
 
         logger.info("\n=== Optimization Results ===")
@@ -151,6 +147,7 @@ def predict(gaia_id, config, bad_pixel_map, optimize=False, save_results=False,
     target_teff = target['teff_val']
     if target['j_estimated']:
         logger.warning(f"Target J magnitude was estimated from G+Teff — precision prediction will be approximate")
+    find_blended_stars(gaia_id, target, config)
 
     # Get comparison stars for the field — target already excluded
     field_stars = get_field_jmag(gaia_id, config, expansion_factor=calculate_expansion_factor(config),
@@ -173,63 +170,13 @@ def predict(gaia_id, config, bad_pixel_map, optimize=False, save_results=False,
         raise ValueError("No usable comparison stars with the target at the detector centre")
     result = {**model.score(comp_selection), 'combined_mag': to_float(comp_selection['combined_mag']),
               **model.details(comp_selection)}
-    if model.name != 'spirit_tree':
-        logger.info(f"\n--- Target at the detector centre ---")
-        logger.info(f"Gaia DR2 ID: {gaia_id}")
-        logger.info(f"{config['band']} magnitude: {target_mag:.3f}")
-        logger.info(f"Effective temperature: {to_float(target_teff):.0f} K")
-        logger.info(f"Number of comparison stars: {comp_selection['n_valid']}")
-        logger.info(describe_score(result))
-        _log_noise_budget(result)
-        return
-
-    # Plain array, as the masked columns returned by the Gaia archive break np.concatenate
-    comp_star_mag = np.asarray(comp_selection['j_magnitudes'], dtype=float)
-
-    # Build combined magnitude array with target prepended at index 0
-    target_zyj = model.target_zyj
-    comp_zyj_mags = convert_j_to_zyj(comp_star_mag, config)
-    zyj_mags_all = np.concatenate([[target_zyj], comp_zyj_mags])
-
-    # Calculate combined magnitude (including target at index 0)
-    combined_mags = combined_mag(zyj_mags_all)
-    effective_mag = effective_mg(zyj_mags_all, 0)
-
-    # Calculate combined magnitude without target
-    combined_mags_wo_target = combined_mag(comp_zyj_mags)
-
-    # Predict precision from the quadratic fit, which is in log10
-    predicted_precision = 10 ** prediction_from_fit(combined_mags, config)
-    eff_predicted_precision = 10 ** prediction_from_fit(effective_mag, config)
-
-    # Extract remaining target properties
-    n_comp = len(comp_star_mag)
-    target_teff = to_float(target_teff)
-    combined_mags = to_float(combined_mags)
-    effective_mag = to_float(effective_mag)
-    combined_mags_wo_target = to_float(combined_mags_wo_target)
-    predicted_precision = to_float(predicted_precision)
-    eff_predicted_precision = to_float(eff_predicted_precision)
-
-    # Print target information
-    logger.info(f"\n--- Target Star Information ---")
+    logger.info(f"\n--- Target at the detector centre ---")
     logger.info(f"Gaia DR2 ID: {gaia_id}")
-    logger.info(f"zYJ magnitude: {target_zyj:.3f}")
-    logger.info(f"Effective temperature: {target_teff:.0f} K")
-
-    # Print field information
-    logger.info(f"\n--- Field Information ---")
-    logger.info(f"Number of comparison stars: {n_comp}")
-    logger.info(f"Combined magnitude (with target): {combined_mags:.3f}")
-    logger.info(f"Effective magnitude: {effective_mag:.3f}")
-    logger.info(f"Combined magnitude (without target): {combined_mags_wo_target:.3f}")
-
-    # Print quadratic fit prediction
-    logger.info(f"\n--- Precision Predictions ---")
-    logger.info(f"Quadratic fit combined prediction: {predicted_precision:.6f}")
-    logger.info(f"Quadratic fit effective prediction: {eff_predicted_precision:.6f}")
-
-    logger.info(f"Decision Tree prediction: {result['precision']:.6f}")
+    logger.info(f"{config['band']} magnitude: {target_mag:.3f}")
+    logger.info(f"Effective temperature: {to_float(target_teff):.0f} K")
+    logger.info(f"Number of comparison stars: {comp_selection['n_valid']}")
+    logger.info(describe_score(result))
+    _log_noise_budget(result)
 
 
 def _log_noise_budget(result):
@@ -246,6 +193,19 @@ def _short_score(result):
     if result['precision'] is None:
         return f"comp mag={result['combined_mag']:.2f}"
     return f"prec={result['precision']:.6f}"
+
+
+def _load_and_describe_map(config):
+    """Load the bad pixel map, and print which one it is."""
+    print("\n=== Loading Bad Pixel Map ===")
+    bad_pixel_map = load_bad_pixel_map(config)
+    if config['detector']['bad_pixel_map_path']:
+        n_bad_pixels = np.sum(bad_pixel_map)
+        print(f"Bad pixel map loaded: {n_bad_pixels} bad pixels ({n_bad_pixels / bad_pixel_map.size * 100:.2f}%)")
+        print(f"Using: {config['detector']['bad_pixel_map_path']}")
+    else:
+        print("No bad pixel map for this instrument, so every pixel is assumed to be good")
+    return bad_pixel_map
 
 
 def main():
@@ -297,10 +257,9 @@ Examples:
     parser.add_argument('--force-config', action='store_true',
                         help='Override configuration validation errors when resuming')
 
-    parser.add_argument('--download-bpm', action='store_true', default=None,
-                        help='Download latest BPM from server (default: use_latest_BPM in config)')
-    parser.add_argument('--no-download-bpm', dest='download_bpm', action='store_false',
-                        help='Skip BPM download, use bad_pixel_map_path in config')
+    parser.add_argument('--bad-pixel-map', type=str, default=None, metavar='FILE',
+                        help="Bad pixel map to use instead of the instrument's: a FITS file with 0 for good pixels "
+                             'and anything else for bad, or the name of one in BPMs/')
     parser.add_argument('--config', type=str, default=None, metavar='PATH',
                         help='Path to config JSON file (default: uses built-in default path)')
 
@@ -344,25 +303,16 @@ Examples:
     # Load configuration once
     try:
         config = load_config(config_path=args.config, instrument=args.instrument, precision_model=args.precision,
-                             rotate=args.rotate)
+                             rotate=args.rotate, bad_pixel_map=args.bad_pixel_map)
     except (FileNotFoundError, ImportError, ValueError) as error:
         parser.error(str(error))
 
-    # After loading config, before loading BPM
-    if args.download_bpm is not None:  # Command-line takes priority
-        if not config['speculoos_bad_pixel_maps']:
-            parser.error(f"Bad pixel maps for {config['instrument']} cannot be downloaded. "
-                         f"Set detector.bad_pixel_map in its profile instead.")
-        config['use_latest_BPM'] = args.download_bpm
-
-    print("\n=== Loading Bad Pixel Map ===")
-    bad_pixel_map = load_bad_pixel_map(config)
-    n_bad_pixels = np.sum(bad_pixel_map)
-    if config['detector']['bad_pixel_map_path']:
-        print(f"Bad pixel map loaded: {n_bad_pixels} bad pixels ({n_bad_pixels / bad_pixel_map.size * 100:.2f}%)")
-        print(f"Using: {config['detector']['bad_pixel_map_path']}")
-    else:
-        print("No bad pixel map for this instrument, so every pixel is assumed to be good")
+    # A resumed batch uses its original map instead, which is loaded below
+    if not (args.batch and args.resume):
+        try:
+            bad_pixel_map = _load_and_describe_map(config)
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
 
     # Single target mode (unchanged)
     if args.target:
@@ -447,16 +397,14 @@ Examples:
 
             # Override config to use original BPM
             original_bpm_path = metadata['bad_pixel_map']
+            if original_bpm_path:
+                original_bpm_path = str(PROJECT_ROOT / original_bpm_path)
             if original_bpm_path and not Path(original_bpm_path).exists():
                 print(f"Error: Original bad pixel map not found: {original_bpm_path}")
                 print("Cannot resume batch with a different bad pixel map.")
                 return
             config['detector']['bad_pixel_map_path'] = original_bpm_path
-            config['use_latest_BPM'] = False
-            print(f"\nReloading original bad pixel map: {original_bpm_path or 'none'}")
-            bad_pixel_map = load_bad_pixel_map(config)
-            n_bad_pixels = np.sum(bad_pixel_map)
-            print(f"Bad pixel map reloaded: {n_bad_pixels} bad pixels ({n_bad_pixels / bad_pixel_map.size * 100:.2f}%)")
+            bad_pixel_map = _load_and_describe_map(config)
 
             # Read completed targets
             completed_ids = read_completed_targets(csv_path, skip_failed=args.skip_failed)
@@ -532,8 +480,8 @@ Examples:
                     'gaia_id': gaia_id,
                     'status': 'FAILED',
                     'timestamp': datetime.now().isoformat(),
-                    'reference_image': config.get('reference_image', ''),
-                    'bad_pixel_map': config['detector'].get('bad_pixel_map_path', ''),
+                    'reference_image': short_path(config.get('reference_image')),
+                    'bad_pixel_map': short_path(config['detector']['bad_pixel_map_path']),
                     'error_message': str(e)
                 }
                 failed_result.update({key: config[key] for key in ('instrument', 'precision_model', 'band', 'rotate_deg')

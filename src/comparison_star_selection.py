@@ -1,7 +1,19 @@
 import numpy as np
-from coordinate_utils import sky_to_pixel, create_wcs
 from bad_pixel_handling import aperture_contains_bad_pixels
-from precision_prediction import convert_j_to_zyj, combined_mag
+
+
+def combined_mag(mag_array):
+    """
+    Calculate combined magnitude from multiple stars by adding their fluxes.
+
+    Args:
+        mag_array: Array of magnitudes
+
+    Returns:
+        Combined magnitude (scalar)
+    """
+    return -2.5 * np.log10(np.sum(10 ** (-0.4 * mag_array)))
+
 
 def calculate_expansion_factor(config):
     """
@@ -90,7 +102,7 @@ def select_comparison_stars(target_x_det, target_y_det,
     This function filters comparison stars based on:
     1. Detector positioning (aperture must be fully on detector)
     2. Bad pixel contamination (aperture must be clean)
-    3. Minimum separation from target (optional, via config)
+    3. Overlap (aperture must not overlap the target's, or that of a brighter comparison star)
 
     Args:
         target_x_det: Target X position in detector coordinates (pixels)
@@ -102,13 +114,13 @@ def select_comparison_stars(target_x_det, target_y_det,
         config: Configuration dictionary containing:
                 - detector: width_pixels, height_pixels, edge_padding_pixels
                 - aperture: radius_pixels
-                - comparison_star_limits: (optional) min_separation_pixels, max_stars
+                - comparison_star_limits: (optional) max_stars
         n_comparison: Maximum number of comparison stars to select (if None, uses max_stars, or 4)
 
     Returns:
         dict containing:
             - 'selected_stars': List of indices into comp_stars for selected comparison stars
-            - 'combined_mag': Combined magnitude of selected comparison stars (in zYJ for SPIRIT)
+            - 'combined_mag': Combined magnitude of selected comparison stars
             - 'n_valid': Number of valid comparison stars found
             - 'pixel_positions': List of (x, y) tuples for selected stars in detector coords
             - 'j_magnitudes': List of catalogue magnitudes for selected stars
@@ -119,17 +131,14 @@ def select_comparison_stars(target_x_det, target_y_det,
     aperture_radius = config['aperture']['radius_pixels']
     edge_padding = config['detector']['edge_padding_pixels']
 
-    # Optional minimum separation
-    min_separation = config.get('comparison_star_limits', {}).get('min_separation_pixels', 0)
     if n_comparison is None:
         n_comparison = config.get('comparison_star_limits', {}).get('max_stars', 4)
 
-    # Filter comparison stars: on detector, and minimum separation (if specified)
+    # Filter comparison stars: on detector, and not overlapping the target
     comp_x, comp_y = np.asarray(comp_x, dtype=float), np.asarray(comp_y, dtype=float)
     comp_mags = np.asarray(comp_jmags)
     usable = aperture_on_detector(comp_x, comp_y, aperture_radius, det_width, det_height, edge_padding)
-    if min_separation > 0:
-        usable &= np.hypot(comp_x - target_x_det, comp_y - target_y_det) >= min_separation
+    usable &= np.hypot(comp_x - target_x_det, comp_y - target_y_det) >= 2 * aperture_radius
     candidates = np.flatnonzero(usable)
 
     # Take the brightest with clean apertures, until there are enough
@@ -139,6 +148,8 @@ def select_comparison_stars(target_x_det, target_y_det,
     for j in candidates[np.argsort(comp_mags[candidates], kind='stable')]:
         if len(valid_comps) == n_comparison:
             break
+        if any(np.hypot(comp_x[j] - x, comp_y[j] - y) < 2 * aperture_radius for x, y in valid_comp_positions):
+            continue
         if aperture_contains_bad_pixels(comp_x[j], comp_y[j], aperture_radius, bad_pixel_map):
             continue
         valid_comps.append(int(j))
@@ -149,10 +160,7 @@ def select_comparison_stars(target_x_det, target_y_det,
     combined_mag_val = None
     if len(valid_comps) > 0:
         valid_comp_mags = np.array(valid_comp_mags)
-        # Convert J magnitudes to zYJ
-        comp_zyj = convert_j_to_zyj(valid_comp_mags, config)
-        # Calculate combined magnitude
-        combined_mag_val = combined_mag(comp_zyj)
+        combined_mag_val = combined_mag(valid_comp_mags)
 
     return {
         'selected_stars': valid_comps,
