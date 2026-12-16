@@ -1,5 +1,5 @@
 """
-Describe a new instrument to goibniu.
+Describe a new instrument to fieldplacer.
 
     # From an image. Anything the header does not give is worked out from the image, or asked for.
     python src/setup_instrument.py NAME --fits IMAGE
@@ -188,7 +188,7 @@ def solve_image(draft, image, position, say):
         draft.notes.append(f"Plate solving failed, because the Gaia query did not work: {error}")
         return
     image.wcs = solution.wcs
-    fits_reader.set_matrix(draft, solution.wcs, f'plate-solved by goibniu ({solution.n_matched} stars)')
+    fits_reader.set_matrix(draft, solution.wcs, f'plate-solved by fieldplacer ({solution.n_matched} stars)')
     say(f"Solved using {solution.n_matched} stars, with an error of {solution.rms_pixels:.2f} pixels")
 
 
@@ -528,7 +528,7 @@ def _choose_model(draft, ask):
         if missing or doubtful:
             print(f"\nTo predict the precision, {len(missing)} more settings are needed"
                   + (f" and {len(doubtful)} should be checked" if doubtful else '')
-                  + ". Without them, goibniu can still find the position with the best comparison stars.")
+                  + ". Without them, fieldplacer can still find the position with the best comparison stars.")
             if ask_yes_no("Predict the precision?", ask, default=True):
                 ask_about(draft, 'precision', ask)
                 missing = []
@@ -565,7 +565,7 @@ def _apply_throughput_check(draft, image, ask):
 
 def main(argv=None, ask=input):
     """Run the command line program. Returns the exit status."""
-    parser = argparse.ArgumentParser(description='Describe a new instrument to goibniu',
+    parser = argparse.ArgumentParser(description='Describe a new instrument to fieldplacer',
                                      formatter_class=argparse.RawDescriptionHelpFormatter,
                                      epilog='Settings for --set:\n' + '\n'.join(
                                          f"  {spec.name}: {spec.label}{f' ({spec.unit})' if spec.unit else ''}"

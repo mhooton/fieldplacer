@@ -22,10 +22,10 @@ def get_runs_dir(config=None):
         config: Configuration dictionary, which may set runs_dir
 
     Returns:
-        Path given by config['runs_dir'], or else the environment variable GOIBNIU_RUNS_DIR,
+        Path given by config['runs_dir'], or else the environment variable FIELDPLACER_RUNS_DIR,
         or else PROJECT_ROOT / "runs"
     """
-    return Path((config or {}).get('runs_dir') or os.environ.get('GOIBNIU_RUNS_DIR') or PROJECT_ROOT / "runs")
+    return Path((config or {}).get('runs_dir') or os.environ.get('FIELDPLACER_RUNS_DIR') or PROJECT_ROOT / "runs")
 
 
 def short_path(path):

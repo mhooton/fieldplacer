@@ -1,8 +1,8 @@
 """
-Instrument profiles: everything goibniu needs to know about a telescope and camera.
+Instrument profiles: everything fieldplacer needs to know about a telescope and camera.
 
 A profile is a JSON file in instruments/, made by setup_instrument.py. However the values were
-obtained (a FITS header, a plate solution, typed in by hand), the rest of goibniu only sees the
+obtained (a FITS header, a plate solution, typed in by hand), the rest of fieldplacer only sees the
 profile. Every setting is defined once, in FIELDS.
 """
 import copy
@@ -412,7 +412,7 @@ def save_profile(profile, path, overwrite=False):
     path.write_text(json.dumps(profile, indent=2) + '\n')
 
 
-# --- Use by the rest of goibniu ---
+# --- Use by the rest of fieldplacer ---
 
 def default_grid_spacing(width, height):
     """Grid spacing (pixels) that tests a manageable number of positions, and at least 3."""
@@ -430,7 +430,7 @@ def bad_pixel_map_path(profile, name_or_path=None):
 
 def profile_to_config(profile, run_settings, precision_model=None, rotate=0.0):
     """
-    Build the configuration dictionary used by the rest of goibniu.
+    Build the configuration dictionary used by the rest of fieldplacer.
 
     Args:
         profile: Checked profile dictionary

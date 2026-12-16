@@ -1,5 +1,5 @@
 """
-Tests for goibniu, using an invented star field. They need no network, server or
+Tests for fieldplacer, using an invented star field. They need no network, server or
 Gaia database. From the top of the repository, run:
 
     python -m unittest discover tests
@@ -82,7 +82,7 @@ def assert_offset_matches_astropy(result):
                                (east.arcsec, north.arcsec), atol=0.01)
 
 
-class GoibniuTestCase(unittest.TestCase):
+class FieldplacerTestCase(unittest.TestCase):
     """Sets up a temporary directory with a database, a clean bad pixel map and a config."""
 
     ra, dec = 150.0, -60.5
@@ -127,7 +127,7 @@ class GoibniuTestCase(unittest.TestCase):
 
     def run_main(self, *args, **config_changes):
         """Run the command line program, returning what it printed."""
-        argv = ['goibniu', '--config', str(self.write_config(**config_changes)), *args]
+        argv = ['fieldplacer', '--config', str(self.write_config(**config_changes)), *args]
         output = io.StringIO()
         with mock.patch.object(sys, 'argv', argv), contextlib.redirect_stdout(output):
             predict_target_precision.main()
@@ -143,7 +143,7 @@ class GoibniuTestCase(unittest.TestCase):
                         obstime=Time(2016.0, format='jyear')).apply_space_motion(epoch)
 
 
-class TestCoordinates(GoibniuTestCase):
+class TestCoordinates(FieldplacerTestCase):
 
     def test_proper_motion_matches_astropy(self):
         epoch = coordinate_utils.get_current_julian_year()
@@ -249,7 +249,7 @@ class TestCoordinates(GoibniuTestCase):
         np.testing.assert_allclose(pixel, (result['optimal_x'], result['optimal_y']), atol=0.05)
 
 
-class TestFieldAcrossZeroRA(GoibniuTestCase):
+class TestFieldAcrossZeroRA(FieldplacerTestCase):
 
     ra, dec = 0.001, -30.5
 
@@ -292,7 +292,7 @@ class TestFieldAcrossZeroRA(GoibniuTestCase):
         self.assertLess(get_images.call_args.kwargs['width'], 1 * u.deg)
 
 
-class TestNearPole(GoibniuTestCase):
+class TestNearPole(FieldplacerTestCase):
 
     ra, dec = 150.0, -89.9
 
@@ -311,7 +311,7 @@ class TestNearPole(GoibniuTestCase):
         self.run_main('--target', str(TARGET))
 
 
-class TestAlmostAtPole(GoibniuTestCase):
+class TestAlmostAtPole(FieldplacerTestCase):
 
     ra, dec = 150.0, -89.96
 
@@ -324,7 +324,7 @@ class TestAlmostAtPole(GoibniuTestCase):
         assert_offset_matches_astropy(result)
 
 
-class TestReferenceImage(GoibniuTestCase):
+class TestReferenceImage(FieldplacerTestCase):
 
     # The same orientation and scale, written the three ways a plate solution can be
     matrices = {
@@ -356,7 +356,7 @@ class TestReferenceImage(GoibniuTestCase):
             self.load_config(reference_image=self.reference_image())
 
 
-class TestModes(GoibniuTestCase):
+class TestModes(FieldplacerTestCase):
 
     def test_centred_is_default_and_prints_no_debug(self):
         logging.disable(logging.NOTSET)
@@ -415,7 +415,7 @@ class TestModes(GoibniuTestCase):
                        cwd=SRC, check=True, capture_output=True)
 
 
-class TestOnlineGaia(GoibniuTestCase):
+class TestOnlineGaia(FieldplacerTestCase):
 
     def setUp(self):
         super().setUp()
@@ -479,7 +479,7 @@ class TestOnlineGaia(GoibniuTestCase):
         self.assertEqual(target['teff_val'], 2800.0)
 
 
-class TestSettings(GoibniuTestCase):
+class TestSettings(FieldplacerTestCase):
 
     def test_named_bad_pixel_map_is_used(self):
         self.assertIn(f'Using: {self.clean_bpm}', self.run_main('--target', str(TARGET), '--optimize'))
@@ -504,7 +504,7 @@ class TestSettings(GoibniuTestCase):
         self.assertIn('use_latest_BPM', self.run_main('--target', str(TARGET), use_latest_BPM=True))
 
     def test_where_results_go(self):
-        with mock.patch.dict(os.environ, {'GOIBNIU_RUNS_DIR': str(self.dir / 'elsewhere')}):
+        with mock.patch.dict(os.environ, {'FIELDPLACER_RUNS_DIR': str(self.dir / 'elsewhere')}):
             self.assertEqual(get_runs_dir({}), self.dir / 'elsewhere')
             self.assertEqual(get_runs_dir({'runs_dir': str(self.runs)}), self.runs)
         self.assertEqual(get_runs_dir({}), ROOT / 'runs')
@@ -515,7 +515,7 @@ class TestSettings(GoibniuTestCase):
         self.assertNotIn('use_local_db', config)
 
 
-class TestBatch(GoibniuTestCase):
+class TestBatch(FieldplacerTestCase):
 
     def setUp(self):
         super().setUp()
@@ -552,7 +552,7 @@ class TestBatch(GoibniuTestCase):
         self.assertFalse((self.runs / f'1000_{self.today}').exists())
 
     def test_resume_finds_a_map_in_the_repository(self):
-        # Saved without the place where goibniu is installed, so that results can be moved and shared
+        # Saved without the place where fieldplacer is installed, so that results can be moved and shared
         name = 'BPMs/1_BadPixelMap_20251217.fits'
         self.assertEqual(short_path(ROOT / name), name)
         self.batch('--bad-pixel-map', '1_BadPixelMap_20251217.fits')

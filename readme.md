@@ -1,6 +1,10 @@
-# goibniu
+# fieldplacer
 
-![Alt text](goibniu.png)
+![Goibniu, the smith god of Irish myth, at his anvil](goibniu.png)
+
+Fieldplacer finds the best place on your detector for a target and its comparison stars, for precise differential photometry.
+
+It was called goibniu until December 2026, after the smith god in the picture.
 
 ## Overview
 
@@ -24,7 +28,7 @@
 
 ```bash
 conda env create -f environment.yml
-conda activate goibniu-mphot
+conda activate fieldplacer
 ```
 
 This needs Python 3.11 or later, because of mphot. Photutils and twirl are only needed to describe an instrument from an image.
@@ -40,7 +44,7 @@ python -m unittest discover tests
 ## Directory Structure
 
 ```
-goibniu/
+fieldplacer/
 ├── src/
 │   ├── predict_target_precision.py      # Main entry point
 │   ├── setup_instrument.py              # Describes a new instrument
@@ -196,13 +200,13 @@ Real headers from these are part of the tests:
 
 N.I.N.A. and INDI (KStars) headers are supported from their documentation, but have not been tested with real files. No header gives the throughput or the time between exposures.
 
-Images from cameras with several chips need `--extension`, as each chip is a separate instrument to goibniu. Filters are not always what their names suggest: `R` and `r` are different filters, and `zs` is narrower than `z`. If goibniu does not know yours, give a CSV file, or its name in the [SVO Filter Profile Service](http://svo2.cab.inta-csic.es/theory/fps), e.g. `--set throughput.filter=Paranal/HAWKI.Ks`. Use a curve for the filter alone, as some there include the detector.
+Images from cameras with several chips need `--extension`, as each chip is a separate instrument to fieldplacer. Filters are not always what their names suggest: `R` and `r` are different filters, and `zs` is narrower than `z`. If fieldplacer does not know yours, give a CSV file, or its name in the [SVO Filter Profile Service](http://svo2.cab.inta-csic.es/theory/fps), e.g. `--set throughput.filter=Paranal/HAWKI.Ks`. Use a curve for the filter alone, as some there include the detector.
 
 ### Orientation
 
 For manual entry, the rotation is the direction of the top of the image, from north through east: 0 if north is up, 90 if east is up. The image is mirrored if east is on the right when north is up.
 
-Goibniu assumes that the detector always has the same orientation. If your mount turns the image by 180° at the meridian, say so when asked, and use `--rotate 180` for the other side. If your camera can be turned, `--rotate` gives any other angle.
+Fieldplacer assumes that the detector always has the same orientation. If your mount turns the image by 180° at the meridian, say so when asked, and use `--rotate 180` for the other side. If your camera can be turned, `--rotate` gives any other angle.
 
 ### Precision models
 
@@ -215,7 +219,7 @@ Goibniu assumes that the detector always has the same orientation. If your mount
 
 ### Using the predicted precision
 
-Goibniu does not decide whether a precision is good enough. That depends on what you are observing, so judge it yourself, and compare some predictions with your own light curves.
+Fieldplacer does not decide whether a precision is good enough. That depends on what you are observing, so judge it yourself, and compare some predictions with your own light curves.
 
 **Trust comparisons more than absolute values:**
 
@@ -229,7 +233,7 @@ Absolute values need a profile that matches your instrument. They also leave out
 
 ### Other stars in the target's aperture
 
-Goibniu warns you about any star that adds at least 1% to the light in the target's aperture. Moving the target on the detector does not help, but you may want a smaller aperture or better seeing, and such a star makes transits look shallower. Its light is not included in the predicted precision.
+Fieldplacer warns you about any star that adds at least 1% to the light in the target's aperture. Moving the target on the detector does not help, but you may want a smaller aperture or better seeing, and such a star makes transits look shallower. Its light is not included in the predicted precision.
 
 The fraction is an estimate. It compares the stars in the Gaia G band, not in your filter, and assumes the typical seeing in the instrument's profile. Pairs too close for Gaia to separate are not found.
 
@@ -243,7 +247,7 @@ Give the throughput of the mirrors, lenses and detector as the name of a supplie
 
 With `--instrument`, or `"instrument": "NAME"` in this file, only `runs_dir`, `use_local_db` and `teff_fallback` are used, and everything else comes from the profile.
 
-Results go in `runs/`. To put them somewhere else, set `runs_dir` here or the environment variable `GOIBNIU_RUNS_DIR`.
+Results go in `runs/`. To put them somewhere else, set `runs_dir` here or the environment variable `FIELDPLACER_RUNS_DIR`.
 
 ```json
 {
@@ -270,11 +274,11 @@ Results go in `runs/`. To put them somewhere else, set `runs_dir` here or the en
 
 ## Star Catalogue
 
-Goibniu uses the online Gaia archive, unless you have a local database. The archive can be slow, and at times it fails. Goibniu then tries again, waiting longer each time.
+Fieldplacer uses the online Gaia archive, unless you have a local database. The archive can be slow, and at times it fails. Fieldplacer then tries again, waiting longer each time.
 
 For a few targets, the archive is all you need. For long target lists, a local database saves a lot of time.
 
-With a local database, goibniu needs no network to choose positions. Set the environment variable `GAIADATABASEPATH` to where it is. `"use_local_db": false` in `config.json` goes back to the archive. The database must be in SQLite, with one table for each degree of declination (named `-61_-60`, for example), and these columns:
+With a local database, fieldplacer needs no network to choose positions. Set the environment variable `GAIADATABASEPATH` to where it is. `"use_local_db": false` in `config.json` goes back to the archive. The database must be in SQLite, with one table for each degree of declination (named `-61_-60`, for example), and these columns:
 
 | Column | Meaning |
 |---|---|
@@ -537,7 +541,7 @@ mphot calculates the photon noise, scintillation, sky, dark current and read noi
 - `GAIADATABASEPATH` is set, or `use_local_db` is true, but there is no file there. Correct it, or set `use_local_db` to false
 
 **"Gaia archive returned transient error"**
-- The archive is having problems. Goibniu tries again by itself, but you may need to wait, or use a [local database](#star-catalogue)
+- The archive is having problems. Fieldplacer tries again by itself, but you may need to wait, or use a [local database](#star-catalogue)
 
 **Visualization shows wrong orientation**
 - Survey image orientation may differ from detector
