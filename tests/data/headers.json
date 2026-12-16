@@ -1,0 +1,2840 @@
+{
+ "LCO 1 m": {
+  "RA": [
+   "09:19:22.2318",
+   ""
+  ],
+  "DEC": [
+   "+29:00:03.097",
+   ""
+  ],
+  "GAIN": [
+   1.0,
+   ""
+  ],
+  "CD1_1": [
+   -0.000108252018179,
+   ""
+  ],
+  "CD1_2": [
+   -8.65895751143e-07,
+   ""
+  ],
+  "CD2_1": [
+   -8.65895751143e-07,
+   ""
+  ],
+  "CD2_2": [
+   0.000108252018179,
+   ""
+  ],
+  "NAXIS": [
+   2,
+   ""
+  ],
+  "TELID": [
+   "1m0a",
+   ""
+  ],
+  "CCDSUM": [
+   "1 1",
+   ""
+  ],
+  "CRPIX1": [
+   2048.5,
+   ""
+  ],
+  "CRPIX2": [
+   2048.5,
+   ""
+  ],
+  "CRVAL1": [
+   139.842632639,
+   ""
+  ],
+  "CRVAL2": [
+   29.0008603393,
+   ""
+  ],
+  "CTYPE1": [
+   "RA---TAN",
+   ""
+  ],
+  "CTYPE2": [
+   "DEC--TAN",
+   ""
+  ],
+  "CUNIT1": [
+   "deg",
+   ""
+  ],
+  "CUNIT2": [
+   "deg",
+   ""
+  ],
+  "FILTER": [
+   "rp",
+   ""
+  ],
+  "HEIGHT": [
+   2030.0,
+   ""
+  ],
+  "MAXLIN": [
+   127600.0,
+   ""
+  ],
+  "NAXIS1": [
+   4096,
+   ""
+  ],
+  "NAXIS2": [
+   4096,
+   ""
+  ],
+  "SITEID": [
+   "elp",
+   ""
+  ],
+  "AIRMASS": [
+   1.0015827,
+   ""
+  ],
+  "DATASEC": [
+   "[1:4096,1:4096]",
+   ""
+  ],
+  "EXPTIME": [
+   10.0,
+   ""
+  ],
+  "FILTER1": [
+   "air",
+   ""
+  ],
+  "FILTER2": [
+   "rp",
+   ""
+  ],
+  "FILTER3": [
+   "air",
+   ""
+  ],
+  "RADESYS": [
+   "ICRS",
+   ""
+  ],
+  "RDNOISE": [
+   8.0,
+   ""
+  ],
+  "TRIMSEC": [
+   "[1:4096,1:4096]",
+   ""
+  ],
+  "CCDXPIXE": [
+   1.5e-05,
+   ""
+  ],
+  "DARKCURR": [
+   0.0,
+   ""
+  ],
+  "INSTRUME": [
+   "fa11",
+   ""
+  ],
+  "LATITUDE": [
+   30.679833,
+   ""
+  ],
+  "LONGITUD": [
+   -104.015173,
+   ""
+  ],
+  "PIXSCALE": [
+   0.389,
+   ""
+  ],
+  "SATURATE": [
+   127600.0,
+   ""
+  ],
+  "TELESCOP": [
+   "1m0-06",
+   ""
+  ]
+ },
+ "LCO 1 m raw": {
+  "RA": [
+   "09:19:22.056",
+   ""
+  ],
+  "DEC": [
+   "+28:59:59.93",
+   ""
+  ],
+  "GAIN": [
+   0.0,
+   ""
+  ],
+  "CD1_1": [
+   -0.0001081,
+   ""
+  ],
+  "CD1_2": [
+   0.0,
+   ""
+  ],
+  "CD2_1": [
+   0.0,
+   ""
+  ],
+  "CD2_2": [
+   0.0001081,
+   ""
+  ],
+  "NAXIS": [
+   2,
+   ""
+  ],
+  "TELID": [
+   "1m0a",
+   ""
+  ],
+  "CCDSUM": [
+   "1 1",
+   ""
+  ],
+  "CRPIX1": [
+   2048.0,
+   ""
+  ],
+  "CRPIX2": [
+   2048.0,
+   ""
+  ],
+  "CRVAL1": [
+   139.8418903,
+   ""
+  ],
+  "CRVAL2": [
+   29.0,
+   ""
+  ],
+  "CTYPE1": [
+   "RA---TAN",
+   ""
+  ],
+  "CTYPE2": [
+   "DEC--TAN",
+   ""
+  ],
+  "CUNIT1": [
+   "deg",
+   ""
+  ],
+  "CUNIT2": [
+   "deg",
+   ""
+  ],
+  "FILTER": [
+   "rp",
+   ""
+  ],
+  "HEIGHT": [
+   2030.0,
+   ""
+  ],
+  "MAXLIN": [
+   40000.0,
+   ""
+  ],
+  "NAXIS1": [
+   4096,
+   ""
+  ],
+  "NAXIS2": [
+   4096,
+   ""
+  ],
+  "SITEID": [
+   "elp",
+   ""
+  ],
+  "AIRMASS": [
+   1.0015827,
+   ""
+  ],
+  "DATASEC": [
+   "[1:4160,1:4116]",
+   ""
+  ],
+  "EXPTIME": [
+   10.0,
+   ""
+  ],
+  "FILTER1": [
+   "air",
+   ""
+  ],
+  "FILTER2": [
+   "rp",
+   ""
+  ],
+  "FILTER3": [
+   "air",
+   ""
+  ],
+  "RADESYS": [
+   "ICRS",
+   ""
+  ],
+  "RDNOISE": [
+   8.0,
+   ""
+  ],
+  "TRIMSEC": [
+   "[1:4096,1:4096]",
+   ""
+  ],
+  "CCDXPIXE": [
+   1.5e-05,
+   ""
+  ],
+  "DARKCURR": [
+   0.0,
+   ""
+  ],
+  "INSTRUME": [
+   "fa11",
+   ""
+  ],
+  "LATITUDE": [
+   30.679833,
+   ""
+  ],
+  "LONGITUD": [
+   -104.015173,
+   ""
+  ],
+  "PIXSCALE": [
+   0.389,
+   ""
+  ],
+  "SATURATE": [
+   40000.0,
+   ""
+  ],
+  "TELESCOP": [
+   "1m0-06",
+   ""
+  ]
+ },
+ "LCO 0.35 m": {
+  "RA": [
+   "10:37:57.5218",
+   ""
+  ],
+  "DEC": [
+   "+06:59:58.702",
+   ""
+  ],
+  "GAIN": [
+   1.0,
+   ""
+  ],
+  "CD1_1": [
+   -0.000204574117917,
+   ""
+  ],
+  "CD1_2": [
+   2.34652018676e-07,
+   ""
+  ],
+  "CD2_1": [
+   2.34652018676e-07,
+   ""
+  ],
+  "CD2_2": [
+   0.000204574117917,
+   ""
+  ],
+  "NAXIS": [
+   2,
+   ""
+  ],
+  "TELID": [
+   "0m4a",
+   ""
+  ],
+  "CCDSUM": [
+   "1 1",
+   ""
+  ],
+  "CRPIX1": [
+   1200.5,
+   ""
+  ],
+  "CRPIX2": [
+   1200.5,
+   ""
+  ],
+  "CRVAL1": [
+   159.489674114,
+   ""
+  ],
+  "CRVAL2": [
+   6.99963962449,
+   ""
+  ],
+  "CTYPE1": [
+   "RA---TAN",
+   ""
+  ],
+  "CTYPE2": [
+   "DEC--TAN",
+   ""
+  ],
+  "CUNIT1": [
+   "deg",
+   ""
+  ],
+  "CUNIT2": [
+   "deg",
+   ""
+  ],
+  "FILTER": [
+   "rp",
+   ""
+  ],
+  "HEIGHT": [
+   2042.08,
+   ""
+  ],
+  "MAXLIN": [
+   46800.0,
+   ""
+  ],
+  "NAXIS1": [
+   2400,
+   ""
+  ],
+  "NAXIS2": [
+   2400,
+   ""
+  ],
+  "SITEID": [
+   "elp",
+   ""
+  ],
+  "AIRMASS": [
+   1.092978,
+   ""
+  ],
+  "DATASEC": [
+   "[1:2400,1:2400]",
+   ""
+  ],
+  "EXPTIME": [
+   10.0,
+   ""
+  ],
+  "FILTER1": [
+   "rp",
+   ""
+  ],
+  "FILTER2": [
+   "NOTPRESENT",
+   ""
+  ],
+  "FILTER3": [
+   "NOTPRESENT",
+   ""
+  ],
+  "RADESYS": [
+   "ICRS",
+   ""
+  ],
+  "RDNOISE": [
+   3.15,
+   ""
+  ],
+  "TRIMSEC": [
+   "[1:2400,1:2400]",
+   ""
+  ],
+  "CCDXPIXE": [
+   3.8e-06,
+   ""
+  ],
+  "DARKCURR": [
+   0.01,
+   ""
+  ],
+  "INSTRUME": [
+   "sq41",
+   ""
+  ],
+  "LATITUDE": [
+   30.679967,
+   ""
+  ],
+  "LONGITUD": [
+   -104.015036,
+   ""
+  ],
+  "PIXSCALE": [
+   0.74,
+   ""
+  ],
+  "SATURATE": [
+   46800.0,
+   ""
+  ],
+  "TELESCOP": [
+   "0m4-15",
+   ""
+  ]
+ },
+ "LCO 0.4 m": {
+  "RA": [
+   "12:20:35.0790",
+   ""
+  ],
+  "DEC": [
+   "-89:03:54.634",
+   ""
+  ],
+  "GAIN": [
+   1.0,
+   ""
+  ],
+  "CD1_1": [
+   1.25420868068e-05,
+   ""
+  ],
+  "CD1_2": [
+   0.00015866036083,
+   ""
+  ],
+  "CD2_1": [
+   -0.00015866036083,
+   ""
+  ],
+  "CD2_2": [
+   1.25420868068e-05,
+   ""
+  ],
+  "NAXIS": [
+   2,
+   ""
+  ],
+  "TELID": [
+   "0m4a",
+   ""
+  ],
+  "CCDSUM": [
+   "1 1",
+   ""
+  ],
+  "CRPIX1": [
+   1527.5,
+   ""
+  ],
+  "CRPIX2": [
+   1021.5,
+   ""
+  ],
+  "CRVAL1": [
+   185.14616244,
+   ""
+  ],
+  "CRVAL2": [
+   -89.0651761059,
+   ""
+  ],
+  "CTYPE1": [
+   "RA---TAN",
+   ""
+  ],
+  "CTYPE2": [
+   "DEC--TAN",
+   ""
+  ],
+  "CUNIT1": [
+   "deg",
+   ""
+  ],
+  "CUNIT2": [
+   "deg",
+   ""
+  ],
+  "FILTER": [
+   "rp",
+   ""
+  ],
+  "HEIGHT": [
+   2201.0,
+   ""
+  ],
+  "MAXLIN": [
+   102400.0,
+   ""
+  ],
+  "NAXIS1": [
+   3054,
+   ""
+  ],
+  "NAXIS2": [
+   2042,
+   ""
+  ],
+  "SITEID": [
+   "lsc",
+   ""
+  ],
+  "AIRMASS": [
+   1.9364356,
+   ""
+  ],
+  "DATASEC": [
+   "[1:3136,1:2112]",
+   ""
+  ],
+  "EXPTIME": [
+   100.281,
+   ""
+  ],
+  "FILTER1": [
+   "rp",
+   ""
+  ],
+  "FILTER2": [
+   "NOTPRESENT",
+   ""
+  ],
+  "FILTER3": [
+   "NOTPRESENT",
+   ""
+  ],
+  "RADESYS": [
+   "ICRS",
+   ""
+  ],
+  "RDNOISE": [
+   14.5,
+   ""
+  ],
+  "TRIMSEC": [
+   "[18:3071,5:2046]",
+   ""
+  ],
+  "CCDXPIXE": [
+   9e-06,
+   ""
+  ],
+  "DARKCURR": [
+   0.0,
+   ""
+  ],
+  "INSTRUME": [
+   "kb26",
+   ""
+  ],
+  "LATITUDE": [
+   -30.1676554,
+   ""
+  ],
+  "LONGITUD": [
+   -70.804649,
+   ""
+  ],
+  "PIXSCALE": [
+   0.58,
+   ""
+  ],
+  "SATURATE": [
+   102400.0,
+   ""
+  ],
+  "TELESCOP": [
+   "0m4-12",
+   ""
+  ]
+ },
+ "LCO 2 m": {
+  "RA": [
+   "05:56:41.5856",
+   ""
+  ],
+  "DEC": [
+   "+30:39:36.729",
+   ""
+  ],
+  "GAIN": [
+   1.0,
+   ""
+  ],
+  "CD1_1": [
+   -7.41448659756e-05,
+   ""
+  ],
+  "CD1_2": [
+   -1.00317550913e-07,
+   ""
+  ],
+  "CD2_1": [
+   -1.00317550913e-07,
+   ""
+  ],
+  "CD2_2": [
+   7.41448659756e-05,
+   ""
+  ],
+  "NAXIS": [
+   2,
+   ""
+  ],
+  "TELID": [
+   "2m0a",
+   ""
+  ],
+  "CCDSUM": [
+   "1 1",
+   ""
+  ],
+  "CRPIX1": [
+   1024.5,
+   ""
+  ],
+  "CRPIX2": [
+   1024.5,
+   ""
+  ],
+  "CRVAL1": [
+   89.1732732759,
+   ""
+  ],
+  "CRVAL2": [
+   30.6602026197,
+   ""
+  ],
+  "CTYPE1": [
+   "RA---TAN",
+   ""
+  ],
+  "CTYPE2": [
+   "DEC--TAN",
+   ""
+  ],
+  "CUNIT1": [
+   "deg",
+   ""
+  ],
+  "CUNIT2": [
+   "deg",
+   ""
+  ],
+  "FILTER": [
+   "rp",
+   ""
+  ],
+  "HEIGHT": [
+   3050.6,
+   ""
+  ],
+  "MAXLIN": [
+   120320.0,
+   ""
+  ],
+  "NAXIS1": [
+   2048,
+   ""
+  ],
+  "NAXIS2": [
+   2048,
+   ""
+  ],
+  "SITEID": [
+   "ogg",
+   ""
+  ],
+  "AIRMASS": [
+   1.0187445,
+   ""
+  ],
+  "DATASEC": [
+   "[1:2048,1:2048]",
+   ""
+  ],
+  "EXPTIME": [
+   120.0,
+   ""
+  ],
+  "FILTER1": [
+   "rp",
+   ""
+  ],
+  "FILTER2": [
+   "NOTPRESENT",
+   ""
+  ],
+  "FILTER3": [
+   "NOTPRESENT",
+   ""
+  ],
+  "RADESYS": [
+   "ICRS",
+   ""
+  ],
+  "RDNOISE": [
+   12.65,
+   ""
+  ],
+  "TRIMSEC": [
+   "[1:2048,1:2048]",
+   ""
+  ],
+  "CCDXPIXE": [
+   2048.0,
+   ""
+  ],
+  "DARKCURR": [
+   0.0,
+   ""
+  ],
+  "INSTRUME": [
+   "ep02",
+   ""
+  ],
+  "LATITUDE": [
+   20.7069,
+   ""
+  ],
+  "LONGITUD": [
+   -156.258,
+   ""
+  ],
+  "PIXSCALE": [
+   0.267,
+   ""
+  ],
+  "SATURATE": [
+   120320.0,
+   ""
+  ],
+  "TELESCOP": [
+   "2m0-01",
+   ""
+  ]
+ },
+ "LCO 2 m raw": {
+  "RA": [
+   "05:56:41.998",
+   ""
+  ],
+  "DEC": [
+   "+30:39:50.45",
+   ""
+  ],
+  "GAIN": [
+   1.88,
+   ""
+  ],
+  "CD1_1": [
+   -7.42e-05,
+   ""
+  ],
+  "CD1_2": [
+   0.0,
+   ""
+  ],
+  "CD2_1": [
+   0.0,
+   ""
+  ],
+  "CD2_2": [
+   7.42e-05,
+   ""
+  ],
+  "NAXIS": [
+   2,
+   ""
+  ],
+  "TELID": [
+   "2m0a",
+   ""
+  ],
+  "CCDSUM": [
+   "1 1",
+   ""
+  ],
+  "CRPIX1": [
+   1024.0,
+   ""
+  ],
+  "CRPIX2": [
+   1024.0,
+   ""
+  ],
+  "CRVAL1": [
+   89.1750225,
+   ""
+  ],
+  "CRVAL2": [
+   30.6640187,
+   ""
+  ],
+  "CTYPE1": [
+   "RA---TAN",
+   ""
+  ],
+  "CTYPE2": [
+   "DEC--TAN",
+   ""
+  ],
+  "CUNIT1": [
+   "deg",
+   ""
+  ],
+  "CUNIT2": [
+   "deg",
+   ""
+  ],
+  "FILTER": [
+   "rp",
+   ""
+  ],
+  "HEIGHT": [
+   3050.6,
+   ""
+  ],
+  "MAXLIN": [
+   64000.0,
+   ""
+  ],
+  "NAXIS1": [
+   2080,
+   ""
+  ],
+  "NAXIS2": [
+   2048,
+   ""
+  ],
+  "SITEID": [
+   "ogg",
+   ""
+  ],
+  "AIRMASS": [
+   1.0187445,
+   ""
+  ],
+  "DATASEC": [
+   "[1:2048,1:2048]",
+   ""
+  ],
+  "EXPTIME": [
+   120.0,
+   ""
+  ],
+  "FILTER1": [
+   "rp",
+   ""
+  ],
+  "FILTER2": [
+   "NOTPRESENT",
+   ""
+  ],
+  "FILTER3": [
+   "NOTPRESENT",
+   ""
+  ],
+  "RADESYS": [
+   "ICRS",
+   ""
+  ],
+  "RDNOISE": [
+   12.65,
+   ""
+  ],
+  "TRIMSEC": [
+   "[1:2048,1:2048]",
+   ""
+  ],
+  "CCDXPIXE": [
+   2048.0,
+   ""
+  ],
+  "DARKCURR": [
+   0.0,
+   ""
+  ],
+  "INSTRUME": [
+   "ep02",
+   ""
+  ],
+  "LATITUDE": [
+   20.7069,
+   ""
+  ],
+  "LONGITUD": [
+   -156.258,
+   ""
+  ],
+  "PIXSCALE": [
+   0.267,
+   ""
+  ],
+  "SATURATE": [
+   64000.0,
+   ""
+  ],
+  "TELESCOP": [
+   "2m0-01",
+   ""
+  ]
+ },
+ "ESO EFOSC": {
+  "NAXIS": [
+   2,
+   "# of axes in frame"
+  ],
+  "NAXIS1": [
+   1030,
+   "# pixels/axis"
+  ],
+  "NAXIS2": [
+   1030,
+   "# pixels/axis"
+  ],
+  "TELESCOP": [
+   "ESO-NTT",
+   "ESO Telescope Name"
+  ],
+  "INSTRUME": [
+   "EFOSC",
+   "Instrument used."
+  ],
+  "RA": [
+   108.797981,
+   "07:15:11.5 RA (J2000) pointing (deg)"
+  ],
+  "DEC": [
+   -50.56565,
+   "-50:33:56.3 DEC (J2000) pointing (deg)"
+  ],
+  "EQUINOX": [
+   2000.0,
+   "Standard FK5 (years)"
+  ],
+  "EXPTIME": [
+   60.0188,
+   "Total integration time"
+  ],
+  "CTYPE1": [
+   "RA---TAN",
+   "Pixel coordinate system"
+  ],
+  "CTYPE2": [
+   "DEC--TAN",
+   "Pixel coordinate system"
+  ],
+  "CRVAL1": [
+   108.797981,
+   "value of ref pixel."
+  ],
+  "CRVAL2": [
+   -50.565653,
+   "value of ref pixel."
+  ],
+  "CRPIX1": [
+   519.5,
+   "Ref. pixel of center of rotation."
+  ],
+  "CRPIX2": [
+   491.85,
+   "Ref. pixel of center of rotation."
+  ],
+  "CDELT1": [
+   2.0,
+   "Binning factor"
+  ],
+  "CDELT2": [
+   2.0,
+   "Binning factor"
+  ],
+  "CD1_1": [
+   6.688889e-05,
+   "Translation matrix element."
+  ],
+  "CD1_2": [
+   0.0,
+   "Translation matrix element."
+  ],
+  "CD2_1": [
+   -0.0,
+   "Translation matrix element."
+  ],
+  "CD2_2": [
+   6.688889e-05,
+   "Translation matrix element."
+  ],
+  "ESO DET CHIP1 PSZX": [
+   15.0,
+   "Size of pixel in X"
+  ],
+  "ESO DET OUT1 CONAD": [
+   1.1,
+   "Conversion from ADUs to electrons"
+  ],
+  "ESO DET OUT1 GAIN": [
+   0.91,
+   "Conversion from electrons to ADU"
+  ],
+  "ESO DET OUT1 RON": [
+   7.8,
+   "Readout noise per output (e-)"
+  ],
+  "ESO DET WIN1 BINX": [
+   2,
+   "Binning factor along X"
+  ],
+  "ESO DET WIN1 BINY": [
+   2,
+   "Binning factor along Y"
+  ],
+  "ESO DET WIN1 DIT1": [
+   60.018818,
+   "actual subintegration time"
+  ],
+  "ESO INS FILT1 NAME": [
+   "z#623",
+   "Filter name."
+  ],
+  "ESO TEL AIRM START": [
+   1.147,
+   "Airmass at start"
+  ],
+  "ESO TEL GEOELEV": [
+   2377.0,
+   "Elevation above sea level (m)"
+  ],
+  "ESO TEL GEOLAT": [
+   -29.2584,
+   "Tel geo latitute (+=North) (deg)"
+  ],
+  "ESO TEL GEOLON": [
+   -70.7345,
+   "Tel geo longitude (+=East) (deg)"
+  ]
+ },
+ "ESO FORS2": {
+  "NAXIS": [
+   2,
+   "# of axes in frame"
+  ],
+  "NAXIS1": [
+   2048,
+   "# pixels/axis"
+  ],
+  "NAXIS2": [
+   1034,
+   "# pixels/axis"
+  ],
+  "EXPTIME": [
+   150.0016,
+   "Total integration time"
+  ],
+  "CRVAL1": [
+   170.5983,
+   "value of ref pixel"
+  ],
+  "CRPIX1": [
+   1023.9,
+   "Ref pixel in x-axis"
+  ],
+  "CTYPE1": [
+   "RA---TAN",
+   "Coordinate system of x-axis"
+  ],
+  "CRVAL2": [
+   -77.65659,
+   "value of ref pixel"
+  ],
+  "CRPIX2": [
+   1157.7,
+   "Ref pixel in y-axis"
+  ],
+  "CTYPE2": [
+   "DEC--TAN",
+   "Coordinate system of y-axis"
+  ],
+  "TELESCOP": [
+   "ESO-VLT-U1",
+   "ESO Telescope Name"
+  ],
+  "RA": [
+   170.598251,
+   "11:22:23.5 RA (J2000) pointing"
+  ],
+  "DEC": [
+   -77.65659,
+   "-77:39:23.7 DEC (J2000) pointing"
+  ],
+  "EQUINOX": [
+   2000.0,
+   "Standard FK5"
+  ],
+  "INSTRUME": [
+   "FORS2",
+   "Instrument used"
+  ],
+  "CD1_1": [
+   -6.998762e-05,
+   "Translation matrix element."
+  ],
+  "CD1_2": [
+   -1.01117e-07,
+   "Translation matrix element."
+  ],
+  "CD2_1": [
+   -1.01117e-07,
+   "Translation matrix element."
+  ],
+  "CD2_2": [
+   6.998762e-05,
+   "Translation matrix element."
+  ],
+  "ESO TEL GEOELEV": [
+   2648.0,
+   "Elevation above sea level (m)"
+  ],
+  "ESO TEL GEOLAT": [
+   -24.6276,
+   "Tel geo latitute (+=North)"
+  ],
+  "ESO TEL GEOLON": [
+   -70.4051,
+   "Tel geo longitude (+=East)"
+  ],
+  "ESO TEL AIRM START": [
+   1.894,
+   "Airmass at start"
+  ],
+  "ESO INS PIXSCALE": [
+   0.126,
+   "pixel scale in arcsec/pixel"
+  ],
+  "ESO INS FILT1 NAME": [
+   "I_BESS",
+   "Filter i name"
+  ],
+  "ESO DET OUT1 CONAD": [
+   1.25,
+   "Conversion from ADUs to electrons"
+  ],
+  "ESO DET OUT1 RON": [
+   3.6,
+   "[e-] Readout noise per output (ele"
+  ],
+  "ESO DET OUT1 GAIN": [
+   0.8,
+   "Conversion from electrons to ADU"
+  ],
+  "ESO DET WIN1 BINX": [
+   2,
+   "Binning factor along X"
+  ],
+  "ESO DET WIN1 BINY": [
+   2,
+   "Binning factor along Y"
+  ],
+  "ESO DET WIN1 DIT1": [
+   150.001572,
+   "actual subintegration time"
+  ],
+  "ESO DET CHIP1 PSZX": [
+   15.0,
+   "Size of pixel in X"
+  ]
+ },
+ "ESO HAWKI": {
+  "NAXIS": [
+   2,
+   "# of axes in data array"
+  ],
+  "TELESCOP": [
+   "ESO-VLT-U4",
+   "ESO <TEL>"
+  ],
+  "INSTRUME": [
+   "HAWKI",
+   "Instrument used."
+  ],
+  "RA": [
+   2.81888,
+   "[deg] 00:11:16.5 RA (J2000) pointing"
+  ],
+  "DEC": [
+   -51.02313,
+   "[deg] -51:01:23.2 DEC (J2000) pointing"
+  ],
+  "EQUINOX": [
+   2000.0,
+   "Standard FK5"
+  ],
+  "EXPTIME": [
+   10.0,
+   "Integration time"
+  ],
+  "ESO DET DIT": [
+   10.0,
+   "Integration Time"
+  ],
+  "ESO DET SATLEVEL": [
+   25000,
+   "Saturation Level"
+  ],
+  "ESO INS FILT1 NAME": [
+   "Ks",
+   "Element name"
+  ],
+  "ESO INS FILT2 NAME": [
+   "OPEN",
+   "Element name"
+  ],
+  "ESO INS PIXSCALE": [
+   0.10643,
+   "Detector pixel scale [arcsec/pixel]"
+  ],
+  "ESO TEL AIRM START": [
+   1.165,
+   "Airmass at start"
+  ],
+  "ESO TEL GEOELEV": [
+   2648.0,
+   "[m] Elevation above sea level"
+  ],
+  "ESO TEL GEOLAT": [
+   -24.627,
+   "[deg] Tel geo latitute (+=North)"
+  ],
+  "ESO TEL GEOLON": [
+   -70.404,
+   "[deg] Tel geo longitude (+=East)"
+  ],
+  "NAXIS1": [
+   2048,
+   ""
+  ],
+  "NAXIS2": [
+   2048,
+   ""
+  ],
+  "CTYPE1": [
+   "RA---TAN",
+   "Pixel coordinate system"
+  ],
+  "CTYPE2": [
+   "DEC--TAN",
+   "Pixel coordinate system"
+  ],
+  "CRPIX1": [
+   2163.0,
+   "Ref. pixel of center of rotation."
+  ],
+  "CRPIX2": [
+   2164.0,
+   "Ref. pixel of center of rotation."
+  ],
+  "CRVAL1": [
+   2.819,
+   "Value of ref pixel 1"
+  ],
+  "CRVAL2": [
+   -51.023,
+   "Value of ref pixel 1"
+  ],
+  "CD1_1": [
+   -2.9561e-05,
+   "Translation matrix element."
+  ],
+  "CD2_1": [
+   4.28e-07,
+   "Translation matrix element."
+  ],
+  "CD1_2": [
+   4.28e-07,
+   "Translation matrix element."
+  ],
+  "CD2_2": [
+   2.9561e-05,
+   "Translation matrix element."
+  ],
+  "ESO DET CHIP GAIN": [
+   1.0,
+   "Gain in e-/ADU"
+  ],
+  "ESO DET CHIP RON": [
+   0.0,
+   "Read-out noise in e"
+  ]
+ },
+ "ESO OMEGACAM": {
+  "NAXIS": [
+   2,
+   "# of axes in frame"
+  ],
+  "TELESCOP": [
+   "ESO-VST",
+   "ESO Telescope Name"
+  ],
+  "INSTRUME": [
+   "OMEGACAM",
+   "Instrument used."
+  ],
+  "RA": [
+   86.304413,
+   "05:45:13.0 RA (J2000) pointing (deg)"
+  ],
+  "DEC": [
+   -52.07542,
+   "-52:04:31.5 DEC (J2000) pointing (deg)"
+  ],
+  "EQUINOX": [
+   2000.0,
+   "Standard FK5 (years)"
+  ],
+  "EXPTIME": [
+   180.0,
+   "Total integration time"
+  ],
+  "ESO DET WIN1 BINX": [
+   1,
+   "Binning factor along X"
+  ],
+  "ESO DET WIN1 BINY": [
+   1,
+   "Binning factor along Y"
+  ],
+  "ESO DET WIN1 DIT1": [
+   180.0,
+   "actual subintegration time"
+  ],
+  "ESO INS FILT1 NAME": [
+   "NB_659",
+   "Filter name."
+  ],
+  "ESO TEL AIRM START": [
+   1.519,
+   "Airmass at start"
+  ],
+  "ESO TEL GEOELEV": [
+   2648.0,
+   "Elevation above sea level (m)"
+  ],
+  "ESO TEL GEOLAT": [
+   -24.6251,
+   "Tel geo latitute (+=North) (deg)"
+  ],
+  "ESO TEL GEOLON": [
+   -70.4027,
+   "Tel geo longitude (+=East) (deg)"
+  ],
+  "NAXIS1": [
+   2144,
+   ""
+  ],
+  "NAXIS2": [
+   4200,
+   ""
+  ],
+  "CTYPE1": [
+   "RA---TAN",
+   "Pixel coordinate system"
+  ],
+  "CTYPE2": [
+   "DEC--TAN",
+   "Pixel coordinate system"
+  ],
+  "CRPIX1": [
+   8576.0,
+   "Ref. pixel of center of rotation"
+  ],
+  "CRPIX2": [
+   8563.0,
+   "Ref. pixel of center of rotation"
+  ],
+  "CRVAL1": [
+   86.3044130020576,
+   ""
+  ],
+  "CRVAL2": [
+   -52.0754188447001,
+   ""
+  ],
+  "CD1_1": [
+   5.9286111e-05,
+   "WCS transform matrix element"
+  ],
+  "CD2_1": [
+   0.0,
+   "WCS transform matrix element"
+  ],
+  "CD1_2": [
+   0.0,
+   "WCS transform matrix element"
+  ],
+  "CD2_2": [
+   5.9286111e-05,
+   "WCS transform matrix element"
+  ],
+  "ESO DET CHIP PSZX": [
+   15.0,
+   "Size of pixel in X"
+  ],
+  "ESO DET OUT1 CONAD": [
+   2.08,
+   "Conversion from ADUs to electrons"
+  ],
+  "ESO DET OUT1 GAIN": [
+   0.48,
+   "Conversion from electrons to ADU"
+  ],
+  "ESO DET OUT1 RON": [
+   0.0,
+   "[e-] Readout noise per output (ele"
+  ]
+ },
+ "ESO SOFI": {
+  "NAXIS": [
+   2,
+   "# of axes in frame"
+  ],
+  "NAXIS1": [
+   1024,
+   "# pixels/row"
+  ],
+  "NAXIS2": [
+   1024,
+   "# rows (also # scan lines)"
+  ],
+  "EXPTIME": [
+   10.0,
+   "Total integration time. 00:00:10.000"
+  ],
+  "TELESCOP": [
+   "ESO-NTT",
+   "ESO <TEL>"
+  ],
+  "INSTRUME": [
+   "SOFI",
+   "Instrument used"
+  ],
+  "RA": [
+   71.99848,
+   "04:47:59.6 RA (J2000) pointing"
+  ],
+  "DEC": [
+   -52.63811,
+   "-52:38:17.1  DEC (J2000) pointing"
+  ],
+  "EQUINOX": [
+   2000.0,
+   "Standard FK5 (years)"
+  ],
+  "CRVAL1": [
+   71.99848,
+   "04:47:59.6, RA at ref pixel"
+  ],
+  "CRVAL2": [
+   -52.63811,
+   "-52:38:17.1, DEC at ref pixel"
+  ],
+  "CRPIX1": [
+   512.0,
+   "Ref pixel in X"
+  ],
+  "CRPIX2": [
+   512.0,
+   "Ref pixel in Y"
+  ],
+  "CDELT1": [
+   -8e-05,
+   "SS arcsec per pixel in RA"
+  ],
+  "CDELT2": [
+   8e-05,
+   "SS arcsec per pixel in DEC"
+  ],
+  "CTYPE1": [
+   "RA---TAN",
+   "pixel coordinate system"
+  ],
+  "CTYPE2": [
+   "DEC--TAN",
+   "pixel coordinate system"
+  ],
+  "PC1_1": [
+   0.0,
+   "Translation matrix element"
+  ],
+  "PC1_2": [
+   1.0,
+   "Translation matrix element"
+  ],
+  "PC2_1": [
+   -1.0,
+   "Translation matrix element"
+  ],
+  "PC2_2": [
+   0.0,
+   "Translation matrix element"
+  ],
+  "ESO TEL GEOELEV": [
+   2377.0,
+   "Elevation above sea level (m)"
+  ],
+  "ESO TEL GEOLAT": [
+   -29.2584,
+   "Tel geo latitute (+=North) (deg)"
+  ],
+  "ESO TEL GEOLON": [
+   -70.7345,
+   "Tel geo longitude (+=East) (deg)"
+  ],
+  "ESO TEL AIRM START": [
+   1.104,
+   "Airmass at start"
+  ],
+  "ESO INS PIXSCALE": [
+   0.288,
+   "Pixel scale"
+  ],
+  "ESO INS FILT1 NAME": [
+   "Ks",
+   "FILTi name"
+  ],
+  "ESO INS FILT2 NAME": [
+   "open",
+   "FILTi name"
+  ],
+  "ESO DET DIT": [
+   10.0,
+   "Integration Time"
+  ]
+ },
+ "ESO VIMOS": {
+  "NAXIS": [
+   2,
+   "# of axes in frame"
+  ],
+  "NAXIS1": [
+   2148,
+   "# pixels/axis"
+  ],
+  "NAXIS2": [
+   2440,
+   "# pixels/axis"
+  ],
+  "EXPTIME": [
+   60.006,
+   "Total integration time. 00:01:00.006"
+  ],
+  "TELESCOP": [
+   "ESO-VLT-U3",
+   "ESO <TEL>"
+  ],
+  "RA": [
+   210.786497,
+   "14:03:08.7 RA (J2000) pointing"
+  ],
+  "DEC": [
+   -5.96771,
+   "-05:58:03.7  DEC (J2000) pointing"
+  ],
+  "EQUINOX": [
+   2000.0,
+   "Standard FK5"
+  ],
+  "INSTRUME": [
+   "VIMOS",
+   "Instrument used"
+  ],
+  "CRVAL1": [
+   210.7865,
+   "14:03:08.7, RA at ref pixel"
+  ],
+  "CRPIX1": [
+   2389.0,
+   "Reference pixel in X"
+  ],
+  "CTYPE1": [
+   "RA---TAN",
+   "pixel coordinate system"
+  ],
+  "CRVAL2": [
+   -5.96771,
+   "-05:58:03.7, DEC at ref pixel"
+  ],
+  "CRPIX2": [
+   2726.9756098,
+   "Reference pixel in Y"
+  ],
+  "CTYPE2": [
+   "DEC--TAN",
+   "pixel coordinate system"
+  ],
+  "CD1_1": [
+   5.6944e-05,
+   "Translation matrix element"
+  ],
+  "CD1_2": [
+   0.0,
+   "Translation matrix element"
+  ],
+  "CD2_1": [
+   0.0,
+   "Translation matrix element"
+  ],
+  "CD2_2": [
+   5.6944e-05,
+   "Translation matrix element"
+  ],
+  "ESO TEL GEOELEV": [
+   2648.0,
+   "Elevation above sea level (m)"
+  ],
+  "ESO TEL GEOLAT": [
+   -24.6268,
+   "Tel geo latitute (+=North)"
+  ],
+  "ESO TEL GEOLON": [
+   -70.4045,
+   "Tel geo longitude (+=East)"
+  ],
+  "ESO TEL AIRM START": [
+   1.069,
+   "Airmass at start"
+  ],
+  "ESO INS PIXSCALE": [
+   0.205,
+   "Pixel scale"
+  ],
+  "ESO INS FILT3 NAME": [
+   "R",
+   "Filter name"
+  ],
+  "ESO DET OUT1 CONAD": [
+   1.81,
+   "Conversion from ADUs to electrons"
+  ],
+  "ESO DET OUT1 RON": [
+   3.53,
+   "[e-] Readout noise per output (ele"
+  ],
+  "ESO DET OUT1 GAIN": [
+   0.55,
+   "Conversion from electrons to ADU"
+  ],
+  "ESO DET WIN1 BINX": [
+   1,
+   "Binning factor along X"
+  ],
+  "ESO DET WIN1 BINY": [
+   1,
+   "Binning factor along Y"
+  ],
+  "ESO DET WIN1 DIT1": [
+   60.006343,
+   "actual subintegration time"
+  ],
+  "ESO DET CHIP1 PSZX": [
+   15.0,
+   "Size of pixel in X"
+  ]
+ },
+ "ESO VIRCAM": {
+  "NAXIS": [
+   2,
+   "# of axes in data array"
+  ],
+  "TELESCOP": [
+   "VISTA",
+   "ESO Telescope Name"
+  ],
+  "INSTRUME": [
+   "VIRCAM",
+   "Instrument used."
+  ],
+  "RA": [
+   208.392587,
+   "13:53:34.2 RA (J2000) pointing (deg)"
+  ],
+  "DEC": [
+   -41.97529,
+   "-41:58:31.0 DEC (J2000) pointing (deg)"
+  ],
+  "EQUINOX": [
+   2000.0,
+   "Standard FK5 (years)"
+  ],
+  "EXPTIME": [
+   60.0,
+   "Integration time"
+  ],
+  "ESO DET DIT": [
+   60.0,
+   "Integration Time"
+  ],
+  "ESO INS FILT1 NAME": [
+   "Z",
+   "Filter name"
+  ],
+  "ESO TEL AIRM START": [
+   1.172,
+   "Airmass at start"
+  ],
+  "ESO TEL GEOELEV": [
+   2530.0,
+   "Elevation above sea level (m)"
+  ],
+  "ESO TEL GEOLAT": [
+   -24.6157,
+   "Tel geo latitute (+=North) (deg)"
+  ],
+  "ESO TEL GEOLON": [
+   -70.3976,
+   "Tel geo longitude (+=East) (deg)"
+  ],
+  "NAXIS1": [
+   2048,
+   ""
+  ],
+  "NAXIS2": [
+   2048,
+   ""
+  ],
+  "CTYPE1": [
+   "RA---ZPN",
+   "Coordinate/projection type"
+  ],
+  "CTYPE2": [
+   "DEC--ZPN",
+   "Coordinate/projection type"
+  ],
+  "CRPIX1": [
+   5390.2,
+   "Pixel coordinate at ref point"
+  ],
+  "CRPIX2": [
+   6843.0,
+   "Pixel coordinate at ref point"
+  ],
+  "CRVAL1": [
+   208.3925875,
+   "Coordinate value at ref pixel"
+  ],
+  "CRVAL2": [
+   -41.9752856,
+   "Coordinate value at ref pixel"
+  ],
+  "CD1_1": [
+   2.4e-05,
+   "WCS transform matrix element"
+  ],
+  "CD2_1": [
+   -9.17e-05,
+   "WCS transform matrix element"
+  ],
+  "CD1_2": [
+   9.17e-05,
+   "WCS transform matrix element"
+  ],
+  "CD2_2": [
+   2.4e-05,
+   "WCS transform matrix element"
+  ],
+  "ESO DET CHIP GAIN": [
+   1.0,
+   "Gain in e-/ADU"
+  ],
+  "ESO DET CHIP RON": [
+   0.0,
+   "Read-out noise in e"
+  ],
+  "PV2_1": [
+   1.0,
+   "WCS parameter value term"
+  ],
+  "PV2_2": [
+   0.0,
+   "WCS parameter value term"
+  ],
+  "PV2_3": [
+   44.0,
+   "WCS parameter value term"
+  ],
+  "PV2_4": [
+   0.0,
+   "WCS parameter value term"
+  ],
+  "PV2_5": [
+   -10300.0,
+   "WCS parameter value term"
+  ]
+ },
+ "ESO WFI": {
+  "NAXIS": [
+   2,
+   "# of axes in frame"
+  ],
+  "EXPTIME": [
+   345.9177,
+   "Total integration time"
+  ],
+  "INSTRUME": [
+   "WFI",
+   "Instrument used"
+  ],
+  "ESO INS FILT1 NAME": [
+   "MB#884/39_ESO870",
+   ""
+  ],
+  "ESO DET WIN1 BINX": [
+   1,
+   "Binning factor along X"
+  ],
+  "ESO DET WIN1 BINY": [
+   1,
+   "Binning factor along Y"
+  ],
+  "ESO DET WIN1 DIT1": [
+   345.917714,
+   "actual subintegration time"
+  ],
+  "NAXIS1": [
+   2142,
+   ""
+  ],
+  "NAXIS2": [
+   4128,
+   ""
+  ],
+  "CRVAL1": [
+   1.0,
+   "value of ref pixel"
+  ],
+  "CRPIX1": [
+   49.0,
+   "Ref. pixel of center of rotation"
+  ],
+  "CDELT1": [
+   1.0,
+   "Binning factor"
+  ],
+  "CTYPE1": [
+   "PIXEL",
+   "Pixel coordinate system"
+  ],
+  "CRVAL2": [
+   1.0,
+   "value of ref pixel"
+  ],
+  "CRPIX2": [
+   -4097.0,
+   "Ref. pixel of center of rotation"
+  ],
+  "CDELT2": [
+   1.0,
+   "Binning factor"
+  ],
+  "CTYPE2": [
+   "PIXEL",
+   "Pixel coordinate system"
+  ],
+  "ESO DET CHIP1 PSZX": [
+   15.0,
+   "Size of pixel in X"
+  ],
+  "ESO DET OUT1 CONAD": [
+   2.24,
+   "Conversion from ADUs to electrons"
+  ],
+  "ESO DET OUT1 RON": [
+   0.0,
+   "Readout noise per output (e-)"
+  ],
+  "ESO DET OUT1 GAIN": [
+   0.45,
+   "Conversion from electrons to ADU"
+  ]
+ },
+ "ESO SPECULOOS1": {
+  "NAXIS": [
+   2,
+   "number of array dimensions"
+  ],
+  "NAXIS1": [
+   2088,
+   ""
+  ],
+  "NAXIS2": [
+   2048,
+   ""
+  ],
+  "BUNIT": [
+   "adu",
+   "Physical unit of array values"
+  ],
+  "TELESCOP": [
+   "SPECULOOS-IO",
+   "Telescope Name"
+  ],
+  "INSTRUME": [
+   "SPECULOOS1",
+   "Instrument used"
+  ],
+  "RADESYS": [
+   "ICRS",
+   "Equatorial coordinate system"
+  ],
+  "EQUINOX": [
+   2000.0,
+   "Catalog equinox of the object coords"
+  ],
+  "EXPTIME": [
+   60,
+   "[s] Exposure time"
+  ],
+  "XBINNING": [
+   1,
+   "Binning level along the X-axis"
+  ],
+  "YBINNING": [
+   1,
+   "Binning level along the Y-axis"
+  ],
+  "XPIXSZ": [
+   13.5,
+   "Pixel Width in microns (after binning)"
+  ],
+  "YPIXSZ": [
+   13.5,
+   "Pixel Height in microns (after binning)"
+  ],
+  "FILTER": [
+   "r'",
+   "Filter name"
+  ],
+  "APTAREA": [
+   0.785,
+   "[m^2] Aperture area of telescope"
+  ],
+  "APTDIA": [
+   1.0,
+   "[m] Aperture diameter of telescope"
+  ],
+  "FOCALLEN": [
+   8.0,
+   "[m] Focal length of telescope"
+  ],
+  "ALT-OBS": [
+   2495.0,
+   "[m] Altitude above mean sea level"
+  ],
+  "RA": [
+   244.0863,
+   "[deg] Target right ascension"
+  ],
+  "DEC": [
+   -53.98443,
+   "[deg] Target declination"
+  ],
+  "WCSAXES": [
+   2,
+   "Number of coordinate axes"
+  ],
+  "CRPIX1": [
+   1127.6914642052,
+   "Pixel coordinate of reference point"
+  ],
+  "CRPIX2": [
+   999.91345059212,
+   "Pixel coordinate of reference point"
+  ],
+  "PC1_1": [
+   1.1345621172654e-05,
+   ""
+  ],
+  "PC1_2": [
+   -9.5119247716315e-05,
+   ""
+  ],
+  "PC2_1": [
+   9.5113181601753e-05,
+   ""
+  ],
+  "PC2_2": [
+   1.1202227142076e-05,
+   ""
+  ],
+  "CUNIT1": [
+   "deg",
+   "Units of coordinate increment and value"
+  ],
+  "CUNIT2": [
+   "deg",
+   "Units of coordinate increment and value"
+  ],
+  "CTYPE1": [
+   "RA---TAN",
+   "Right ascension, gnomonic projection"
+  ],
+  "CTYPE2": [
+   "DEC--TAN",
+   "Declination, gnomonic projection"
+  ],
+  "CRVAL1": [
+   244.09185437155,
+   ""
+  ],
+  "CRVAL2": [
+   -53.976805232441,
+   ""
+  ],
+  "AIRMASS": [
+   2.7184007238858188,
+   "Averaged airmass"
+  ]
+ },
+ "MaxIm DL and ACP": {
+  "NAXIS": [
+   2,
+   "number of axes"
+  ],
+  "NAXIS1": [
+   2048,
+   "fastest changing axis"
+  ],
+  "NAXIS2": [
+   2088,
+   "next to fastest changing axis"
+  ],
+  "EXPTIME": [
+   15.0,
+   "[sec] Duration of exposure"
+  ],
+  "XPIXSZ": [
+   13.5,
+   "Pixel Width in microns (after binning)"
+  ],
+  "YPIXSZ": [
+   13.5,
+   "Pixel Height in microns (after binning)"
+  ],
+  "XBINNING": [
+   1,
+   "Binning level along the X-axis"
+  ],
+  "YBINNING": [
+   1,
+   "Binning level along the Y-axis"
+  ],
+  "FILTER": [
+   "I+z",
+   "Filter name"
+  ],
+  "FOCALLEN": [
+   8000.0,
+   "Focal length of telescope in mm"
+  ],
+  "APTDIA": [
+   1000.0,
+   "Aperture diameter of telescope in mm"
+  ],
+  "APTAREA": [
+   785398.1852531433,
+   "Aperture area of telescope in mm^2"
+  ],
+  "SWCREATE": [
+   "MaxIm DL Version 6.14 200327 2HJ3E",
+   "Name of software"
+  ],
+  "SITELAT": [
+   "00 00 00",
+   "Latitude of the imaging location"
+  ],
+  "SITELONG": [
+   "00 00 00",
+   "Longitude of the imaging location"
+  ],
+  "TELESCOP": [
+   "Artemis",
+   "Telescope name"
+  ],
+  "INSTRUME": [
+   "CCD-23156",
+   "Detector instrument name"
+  ],
+  "AIRMASS": [
+   1.04879124469,
+   "Airmass (multiple of zenithal airmass)"
+  ],
+  "ALT-OBS": [
+   2390.0,
+   "[metres] Altitude above mean sea level"
+  ],
+  "OBSERVAT": [
+   "Artemis",
+   "Observatory name"
+  ],
+  "RA": [
+   150.0,
+   "[hms J2000] Target right ascension"
+  ],
+  "OBJCTRA": [
+   "10 00 00",
+   "[hms J2000] Target right ascension"
+  ],
+  "DEC": [
+   -30.0,
+   "[dms +N J2000] Target declination"
+  ],
+  "OBJCTDEC": [
+   "-30 00 00",
+   "[dms +N J2000] Target declination"
+  ]
+ },
+ "Astra": {
+  "NAXIS": [
+   2,
+   "number of array dimensions"
+  ],
+  "NAXIS1": [
+   1024,
+   ""
+  ],
+  "NAXIS2": [
+   1280,
+   ""
+  ],
+  "WCSAXES": [
+   3,
+   "Number of WCS axes"
+  ],
+  "BUNIT": [
+   "adu",
+   "Physical unit of array values"
+  ],
+  "TELESCOP": [
+   "SPECULOOS-CALLISTO",
+   "ESO Telescope Name"
+  ],
+  "INSTRUME": [
+   "SPECULOOS4",
+   "Instrument used"
+  ],
+  "EXPTIME": [
+   11.0,
+   "[s] Exposure time"
+  ],
+  "XBINNING": [
+   1,
+   "Binning level along the X-axis"
+  ],
+  "YBINNING": [
+   1,
+   "Binning level along the Y-axis"
+  ],
+  "XPIXSZ": [
+   12.0,
+   "Pixel Width in microns (after binning)"
+  ],
+  "YPIXSZ": [
+   12.0,
+   "Pixel Height in microns (after binning)"
+  ],
+  "FILTER": [
+   "zYJ",
+   "Filter name"
+  ],
+  "APTAREA": [
+   0.785,
+   "[m^2] Aperture area of telescope"
+  ],
+  "APTDIA": [
+   1.0,
+   "[m] Aperture diameter of telescope"
+  ],
+  "FOCALLEN": [
+   8.0,
+   "[m] Focal length of telescope"
+  ],
+  "ALT-OBS": [
+   2497.0,
+   "[m] Altitude above mean sea level"
+  ],
+  "RA": [
+   150.0,
+   "[deg] Target right ascension"
+  ],
+  "DEC": [
+   -30.0,
+   "[deg] Target declination"
+  ],
+  "AIRMASS": [
+   1.7704935012870557,
+   "Averaged airmass"
+  ],
+  "CTYPE1": [
+   "PIXEL",
+   "Axis 1 type (column index)"
+  ],
+  "CTYPE2": [
+   "PIXEL",
+   "Axis 2 type (row index)"
+  ],
+  "CUNIT1": [
+   "pixel",
+   "Axis 1 units"
+  ],
+  "CUNIT2": [
+   "pixel",
+   "Axis 2 units"
+  ],
+  "CRPIX1": [
+   556.8245322082,
+   "Reference pixel axis 1"
+  ],
+  "CRPIX2": [
+   678.48774166862,
+   "Reference pixel axis 2"
+  ],
+  "CRVAL1": [
+   1.0,
+   "Reference value axis 1 [pixel]"
+  ],
+  "CRVAL2": [
+   1.0,
+   "Reference value axis 2 [pixel]"
+  ],
+  "CDELT1": [
+   1.0,
+   "Pixel scale axis 1"
+  ],
+  "CDELT2": [
+   1.0,
+   "Pixel scale axis 2"
+  ],
+  "PC1_1": [
+   -8.5710685444468e-05,
+   ""
+  ],
+  "PC1_2": [
+   8.3969832242875e-07,
+   ""
+  ],
+  "PC2_1": [
+   -9.0234127992858e-07,
+   ""
+  ],
+  "PC2_2": [
+   -8.5763823709254e-05,
+   ""
+  ]
+ },
+ "Voyager": {
+  "NAXIS": [
+   2,
+   ""
+  ],
+  "NAXIS1": [
+   2048,
+   ""
+  ],
+  "NAXIS2": [
+   2048,
+   ""
+  ],
+  "OBJCTRA": [
+   "10 00 00",
+   "J2000 telescope RA"
+  ],
+  "OBJCTDEC": [
+   "-30 00 00",
+   "J2000 telescope DEC"
+  ],
+  "XBINNING": [
+   1,
+   "Binning factor in width"
+  ],
+  "YBINNING": [
+   1,
+   "Binning factor in height"
+  ],
+  "XPIXSZ": [
+   13.5,
+   "Pixel Width in microns (after binning)"
+  ],
+  "YPIXSZ": [
+   13.5,
+   "Pixel Width In microns (after binning)"
+  ],
+  "FOCALLEN": [
+   3983.0,
+   "Focal length Of telescope In mm"
+  ],
+  "AIRMASS": [
+   1.22,
+   "Airmass calculated"
+  ],
+  "SITELAT": [
+   "-30 22 21",
+   "Latitude of the imaging location"
+  ],
+  "SITELONG": [
+   "-70 45 47",
+   "Longitude of the imaging location"
+  ],
+  "EXPTIME": [
+   68.0,
+   "Exposure time in seconds"
+  ],
+  "FILTER": [
+   "r",
+   "Filter used when taking image"
+  ],
+  "SWCREATE": [
+   "Voyager Release 2.3.11 - Built 2024-05-25",
+   ""
+  ],
+  "INSTRUME": [
+   "Andor CCD/EMCCD (SDK2)",
+   ""
+  ]
+ },
+ "CTIO DECam": {
+  "PIXSCAL1": [
+   0.27,
+   "[arcsec/pixel] Pixel scale, axis 1"
+  ],
+  "TELESCOP": [
+   "CTIO 4.0-m telescope",
+   "Telescope name"
+  ],
+  "OBSERVAT": [
+   "CTIO",
+   "Observatory name"
+  ],
+  "OBS-ELEV": [
+   2215.0,
+   "[m] Observatory elevation"
+  ],
+  "INSTRUME": [
+   "DECam",
+   "Instrument used to obtain these data"
+  ],
+  "EXPTIME": [
+   0.0,
+   "[s] Exposure duration"
+  ],
+  "FILTER": [
+   "Y DECam c0005 10095.0 1130.0",
+   "Unique filter identifier"
+  ],
+  "GAINA": [
+   4.59347726229,
+   "[electrons/adu] Gain for amp A"
+  ],
+  "RDNOISEA": [
+   7.17960496096,
+   "[electrons] Read noise for amp A"
+  ],
+  "SATURATA": [
+   43266.0,
+   "[adu] Saturation for amp A"
+  ],
+  "GAINB": [
+   4.4014084507,
+   "[electrons/adu] Gain for amp B"
+  ],
+  "RDNOISEB": [
+   7.01628521127,
+   "[electrons] Read noise for amp B"
+  ],
+  "SATURATB": [
+   44935.0,
+   "[adu] Saturation for amp B"
+  ],
+  "CRPIX1": [
+   2151.2,
+   "Coordinate Reference axis 1"
+  ],
+  "CRPIX2": [
+   14826.0,
+   "Coordinate Reference axis 2"
+  ],
+  "CCDBIN1": [
+   1,
+   "Pixel binning, axis 1"
+  ],
+  "CCDBIN2": [
+   1,
+   "Pixel binning, axis 2"
+  ],
+  "PV1_7": [
+   0.01641672826,
+   "PV distortion coefficient"
+  ],
+  "PV2_8": [
+   -0.00246200658752,
+   "PV distortion coefficient"
+  ],
+  "PV2_9": [
+   0.00641298947322,
+   "PV distortion coefficient"
+  ],
+  "CD1_1": [
+   -1.8249413473e-07,
+   "World coordinate transformation matrix"
+  ],
+  "PV2_0": [
+   -0.000677378816994,
+   "PV distortion coefficient"
+  ],
+  "PV2_1": [
+   1.01170064187,
+   "PV distortion coefficient"
+  ],
+  "PV2_2": [
+   -0.00154844123095,
+   "PV distortion coefficient"
+  ],
+  "PV2_3": [
+   0.0,
+   "PV distortion coefficient"
+  ],
+  "PV2_4": [
+   -0.000974573910792,
+   "PV distortion coefficient"
+  ],
+  "PV2_5": [
+   0.015516347937,
+   "PV distortion coefficient"
+  ],
+  "PV2_6": [
+   -0.00176930825331,
+   "PV distortion coefficient"
+  ],
+  "PV2_7": [
+   -0.00664988058298,
+   "PV distortion coefficient"
+  ],
+  "PV1_6": [
+   0.00735227852542,
+   "PV distortion coefficient"
+  ],
+  "PV2_10": [
+   -0.000605534691727,
+   "PV distortion coefficient"
+  ],
+  "PV1_4": [
+   0.0440579429998,
+   "PV distortion coefficient"
+  ],
+  "PV1_3": [
+   0.0,
+   "PV distortion coefficient"
+  ],
+  "PV1_2": [
+   -0.00253295758814,
+   "PV distortion coefficient"
+  ],
+  "PV1_1": [
+   1.03899426784,
+   "PV distortion coefficient"
+  ],
+  "PV1_0": [
+   0.0107262491558,
+   "PV distortion coefficient"
+  ],
+  "PV1_9": [
+   0.00562233785525,
+   "PV distortion coefficient"
+  ],
+  "PV1_8": [
+   -0.00253592468977,
+   "PV distortion coefficient"
+  ],
+  "CD1_2": [
+   7.28535892432e-05,
+   "World coordinate transformation matrix"
+  ],
+  "PV1_5": [
+   -0.00480948264558,
+   "PV distortion coefficient"
+  ],
+  "CD2_1": [
+   -7.2849900453899e-05,
+   "World coordinate transformation matrix"
+  ],
+  "CD2_2": [
+   -1.82181666096e-07,
+   "World coordinate transformation matrix"
+  ],
+  "PV1_10": [
+   -0.00235436587955,
+   "PV distortion coefficient"
+  ],
+  "CTYPE2": [
+   "DEC--TPV",
+   "Coordinate type"
+  ],
+  "CTYPE1": [
+   "RA---TPV",
+   "Coordinate type"
+  ],
+  "CRVAL1": [
+   341.603025,
+   "[deg] WCS Reference Coordinate (RA)"
+  ],
+  "CRVAL2": [
+   20.788888,
+   "[deg] WCS Reference Coordinate (DEC)"
+  ],
+  "NAXIS1": [
+   2160,
+   ""
+  ],
+  "NAXIS2": [
+   4146,
+   ""
+  ]
+ },
+ "CFHT MegaCam": {
+  "CCDSUM": [
+   "1 1",
+   "Binning factors"
+  ],
+  "CCDBIN1": [
+   1,
+   "Binning factor along first axis"
+  ],
+  "CCDBIN2": [
+   1,
+   "Binning factor along second axis"
+  ],
+  "PIXSIZE1": [
+   13.5,
+   "Pixel size for axis 1 (microns)"
+  ],
+  "PIXSCAL1": [
+   0.185,
+   "Pixel scale for axis 1 (arcsec/pixel)"
+  ],
+  "SATURATE": [
+   65535,
+   "Saturation value (ADU)"
+  ],
+  "GAIN": [
+   1.62,
+   "Converting gain (e-/ADU) = Average [A,B] amps"
+  ],
+  "GAINA": [
+   1.57,
+   "Converting gain of A amplifier (e-/ADU)"
+  ],
+  "GAINB": [
+   1.67,
+   "Converting gain of B amplifier (e-/ADU)"
+  ],
+  "RDNOISE": [
+   4,
+   "Read noise (electrons) = Average [A,B] amps"
+  ],
+  "RDNOISEA": [
+   3,
+   "Read noise (electrons) A amplifier"
+  ],
+  "RDNOISEB": [
+   5,
+   "Read noise (electrons) B amplifier"
+  ],
+  "DARKCUR": [
+   3.2,
+   "Dark current (e-/pixel/hour)"
+  ],
+  "EXPTIME": [
+   615.037,
+   "Measured integration time (seconds)"
+  ],
+  "CRPIX1": [
+   -3118.8,
+   "WCS Coordinate reference pixel"
+  ],
+  "CRPIX2": [
+   9640.5,
+   "WCS Coordinate reference pixel"
+  ],
+  "CD1_1": [
+   5.194e-05,
+   "WCS Coordinate scale matrix"
+  ],
+  "CD1_2": [
+   0.0,
+   "WCS Coordinate scale matrix"
+  ],
+  "CD2_1": [
+   0.0,
+   "WCS Coordinate scale matrix"
+  ],
+  "CD2_2": [
+   -5.194e-05,
+   "WCS Coordinate scale matrix"
+  ],
+  "INSTRUME": [
+   "MegaPrime",
+   ""
+  ],
+  "FILTER": [
+   "i.MP9702",
+   "Name of filter in position"
+  ],
+  "TELESCOP": [
+   "CFHT 3.6m",
+   "Hawaii Big Island, Mauna Kea"
+  ],
+  "CRVAL1": [
+   135.40942,
+   "WCS Ref value (RA in decimal degrees)"
+  ],
+  "CRVAL2": [
+   -2.4,
+   "WCS Ref value (DEC in decimal degrees)"
+  ],
+  "CTYPE1": [
+   "RA---TAN",
+   "WCS Coordinate type"
+  ],
+  "CTYPE2": [
+   "DEC--TAN",
+   "WCS Coordinate type"
+  ],
+  "AIRMASS": [
+   1.269,
+   "Airmass at start of observation"
+  ],
+  "NAXIS1": [
+   2112,
+   ""
+  ],
+  "NAXIS2": [
+   4644,
+   ""
+  ]
+ },
+ "Subaru HSC": {
+  "AIRMASS": [
+   1.257282805496569,
+   "Average airmass during exposure"
+  ],
+  "CTYPE1": [
+   "RA---TAN",
+   "Pixel coordinate system"
+  ],
+  "CRPIX1": [
+   -3220.833,
+   "Reference pixel in x (pixel)"
+  ],
+  "CRVAL1": [
+   21.1572375,
+   "Physical value of the reference pixel in x"
+  ],
+  "CTYPE2": [
+   "DEC--TAN",
+   "Pixel coordinate system"
+  ],
+  "CRPIX2": [
+   17801.167,
+   "Reference pixel in y (pixel)"
+  ],
+  "CRVAL2": [
+   1.25975833333,
+   "Physical value of the reference pixel in y"
+  ],
+  "CD1_1": [
+   2.89152716465347e-21,
+   "Pixel Coordinate transformation matrix"
+  ],
+  "CD1_2": [
+   4.72222222222222e-05,
+   "Pixel Coordinate transformation matrix"
+  ],
+  "CD2_1": [
+   -4.7222222222222e-05,
+   "Pixel Coordinate transformation matrix"
+  ],
+  "CD2_2": [
+   2.89152716465347e-21,
+   "Pixel Coordinate transformation matrix"
+  ],
+  "OBSERVAT": [
+   "NAOJ",
+   "Observatory"
+  ],
+  "TELESCOP": [
+   "Subaru",
+   "Telescope name"
+  ],
+  "FILTER01": [
+   "HSC-r",
+   "Filter barcode"
+  ],
+  "EXPTIME": [
+   150.0,
+   "Exposure time"
+  ],
+  "INSTRUME": [
+   "Hyper Suprime-Cam",
+   "Name of instrument"
+  ],
+  "GAIN": [
+   0.0,
+   "AD conversion factor (electron/ADU)"
+  ],
+  "BIN-FCT1": [
+   1,
+   "Binning factor of axis 1"
+  ],
+  "BIN-FCT2": [
+   1,
+   "Binning factor of axis 2"
+  ],
+  "T_GAIN1": [
+   3.18,
+   "\"Gain for channel 1\""
+  ],
+  "T_GAIN2": [
+   3.19,
+   "\"Gain for channel 2\""
+  ],
+  "T_GAIN3": [
+   3.35,
+   "\"Gain for channel 3\""
+  ],
+  "T_GAIN4": [
+   3.45,
+   "\"Gain for channel 4\""
+  ],
+  "NAXIS1": [
+   2144,
+   ""
+  ],
+  "NAXIS2": [
+   4241,
+   ""
+  ]
+ }
+}

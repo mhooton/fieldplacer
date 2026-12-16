@@ -2,7 +2,6 @@ import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.patches import Circle, Rectangle, Polygon, Patch
 from matplotlib.colors import Normalize
-import os
 from astroquery.skyview import SkyView
 from astropy.wcs import WCS
 from astropy.coordinates import SkyCoord
@@ -15,10 +14,14 @@ logging.getLogger("astroquery").setLevel(logging.ERROR)
 # Get logger for this module
 logger = logging.getLogger(__name__)
 
-from comparison_star_selection import calculate_expansion_factor
+from comparison_star_selection import calculate_expansion_factor, magnitude_limits, stars_in_magnitude_range
 from coordinate_utils import pixel_to_sky, sky_to_pixel, create_wcs, sky_to_offset, offset_to_sky
 from gaia_queries import get_field_jmag
-from utils import create_run_directory
+from precision_models import describe_score
+from utils import create_run_directory, output_suffix
+
+# In fields with more comparison stars than this, only those used at the optimal position are labelled
+MAX_LABELLED_STARS = 100
 
 # Height in pixels of the empty frame used when no sky survey image is available
 BLANK_FIELD_PIXELS = 1000
@@ -64,36 +67,27 @@ def create_optimization_visualization(gaia_id, config, opt_result, output_path=N
     # Auto-generate output filename if not provided
     if output_path is None:
         run_dir = create_run_directory(gaia_id, output_dir=output_dir, config=config)
-        ref_image_base = 'noref'
-        if 'reference_image' in config:
-            ref_image_base = os.path.splitext(os.path.basename(config['reference_image']))[0]
-        badpix_base = os.path.splitext(os.path.basename(config['detector']['bad_pixel_map_path']))[0]
-        output_path = run_dir / f'optimization_viz_{gaia_id}_{ref_image_base}_{badpix_base}.png'
+        output_path = run_dir / f'optimization_viz_{gaia_id}_{output_suffix(config)}.png'
 
     # Query expanded field for comparison stars
     expansion = calculate_expansion_factor(config)
-    jmag_data = get_field_jmag(gaia_id, config, expansion_factor=expansion,
-                               use_local_db=config.get('use_local_db', True))
+    target_mag = opt_result['target_mag']
+    field_stars = get_field_jmag(gaia_id, config, expansion_factor=expansion,
+                                 use_local_db=config.get('use_local_db', True),
+                                 max_mag=magnitude_limits(target_mag, config)[1])
 
     # Get target info from opt_result — avoids redundant Gaia query
     target_ra = opt_result['target_ra']
     target_dec = opt_result['target_dec']
     optimal_x = opt_result['optimal_x']
     optimal_y = opt_result['optimal_y']
-    target_jmag = opt_result['target_jmag']
 
     # Filter comparison stars by magnitude
-    fainter_limit = config['comparison_star_limits']['fainter_limit']
-    brighter_limit = config['comparison_star_limits']['brighter_limit']
-    comp_stars = jmag_data[
-        (jmag_data['source_id'] != int(gaia_id)) &
-        (jmag_data['j_m'] < target_jmag + fainter_limit) &
-        (jmag_data['j_m'] > target_jmag + brighter_limit)
-        ]
+    comp_stars = stars_in_magnitude_range(field_stars, gaia_id, target_mag, config)
 
     # Calculate field size for sky survey query
-    all_ra = jmag_data['ra']
-    all_dec = jmag_data['dec']
+    all_ra = field_stars['ra']
+    all_dec = field_stars['dec']
     # Measure the field on the sky relative to the target, which works at any declination
     east, north = sky_to_offset(np.asarray(all_ra, dtype=float), np.asarray(all_dec, dtype=float),
                                 target_ra, target_dec)
@@ -177,8 +171,9 @@ def create_optimization_visualization(gaia_id, config, opt_result, output_path=N
         ax.set_xlim(-half_width, half_width)
         ax.set_ylim(-half_height, half_height)
 
-    # Invert the Y-axis to match detector orientation (south-up)
-    ax.invert_yaxis()
+    # Invert the Y-axis to match detector orientation, if south is up
+    if config['wcs']['pc2_2'] < 0:
+        ax.invert_yaxis()
 
     # Configure RA/Dec display
     ax.coords[0].set_format_unit(u.deg)
@@ -194,6 +189,8 @@ def create_optimization_visualization(gaia_id, config, opt_result, output_path=N
             alpha=0.6, label='All queried stars', transform=ax.get_transform('world'))
 
     # Plot comparison stars with circles and full Gaia IDs
+    if len(comp_stars) > MAX_LABELLED_STARS:
+        comp_stars = comp_stars[np.isin(comp_stars['source_id'], opt_result['comparison_star_ids'])]
     for ra, dec, source_id in zip(comp_stars['ra'], comp_stars['dec'], comp_stars['source_id']):
         # Convert aperture radius to sky coordinates (approximate)
         aperture_radius_deg = aperture_radius * pixel_scale_arcsec / 3600.0
@@ -281,7 +278,7 @@ def create_optimization_visualization(gaia_id, config, opt_result, output_path=N
     ax.coords[1].set_axislabel('Dec (deg)', fontsize=12)
 
     ax.set_title(f'Optimal Detector Positioning - Gaia DR2 {gaia_id}\n'
-                 f'Precision: {opt_result["precision"]:.6f} | '
+                 f'{describe_score(opt_result)} | '
                  f'Comparison stars: {opt_result["n_comparison_stars"]}',
                  fontsize=14, weight='bold')
 
@@ -377,7 +374,7 @@ def create_optimization_visualization(gaia_id, config, opt_result, output_path=N
     logger.info(f"Visualization saved to: {output_path}")
 
 def save_precision_map_png(precision_map, config, gaia_id, optimal_x_det, optimal_y_det,
-                          best_precision, det_width, det_height, output_dir=None):
+                          best_precision, det_width, det_height, output_dir=None, score_name='precision'):
     """
     Create a PNG visualization of the precision map.
 
@@ -391,6 +388,7 @@ def save_precision_map_png(precision_map, config, gaia_id, optimal_x_det, optima
         det_width: Full detector width (detector pixels)
         det_height: Full detector height (detector pixels)
         output_dir: Output directory (if None, creates default run dir)
+        score_name: What the map shows: 'precision' or 'combined magnitude'
     """
 
 
@@ -473,7 +471,7 @@ def save_precision_map_png(precision_map, config, gaia_id, optimal_x_det, optima
     ax.set_xlabel('Detector X Position (pixels)', fontsize=12)
     ax.set_ylabel('Detector Y Position (pixels)', fontsize=12)
     ax.set_title(f'Precision Map - Gaia DR2 {gaia_id}\n'
-                f'Grid spacing: {grid_spacing} px | Best precision: {best_precision:.6f}',
+                f'Grid spacing: {grid_spacing} px | Best {score_name}: {best_precision:.6f}',
                 fontsize=14, weight='bold')
 
     # Set axis limits to full detector dimensions (shows untested edge regions)
@@ -485,7 +483,7 @@ def save_precision_map_png(precision_map, config, gaia_id, optimal_x_det, optima
     sm = ScalarMappable(cmap=cmap, norm=norm)
     sm.set_array([])
     cbar = plt.colorbar(sm, ax=ax, fraction=0.046, pad=0.04)
-    cbar.set_label('Precision', fontsize=12)
+    cbar.set_label('Precision' if score_name == 'precision' else "Comparison stars' combined magnitude", fontsize=12)
 
     # Add legend
     legend_elements = [
@@ -500,11 +498,7 @@ def save_precision_map_png(precision_map, config, gaia_id, optimal_x_det, optima
 
     # Generate output filename
     run_dir = create_run_directory(gaia_id, output_dir=output_dir, config=config)
-    ref_image_base = 'noref'
-    if 'reference_image' in config:
-        ref_image_base = os.path.splitext(os.path.basename(config['reference_image']))[0]
-    badpix_base = os.path.splitext(os.path.basename(config['detector']['bad_pixel_map_path']))[0]
-    png_output_path = run_dir / f'precision_map_{gaia_id}_{ref_image_base}_{badpix_base}.png'
+    png_output_path = run_dir / f'precision_map_{gaia_id}_{output_suffix(config)}.png'
 
     try:
         plt.tight_layout()

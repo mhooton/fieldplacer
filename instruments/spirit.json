@@ -1,0 +1,82 @@
+{
+  "format_version": 1,
+  "name": "spirit",
+  "detector": {
+    "width_pixels": 1024,
+    "height_pixels": 1280,
+    "bad_pixel_map": "1_BadPixelMap_20251217.fits",
+    "edge_padding_pixels": 10,
+    "matrix_deg_per_pixel": [
+      [
+        -8.5908809397297e-05,
+        9.4510705543183e-07
+      ],
+      [
+        -8.2389328238338e-07,
+        -8.5834058911342e-05
+      ]
+    ]
+  },
+  "aperture": {
+    "radius_pixels": 6
+  },
+  "band": "J",
+  "optimization": {
+    "grid_spacing_pixels": 3
+  },
+  "comparison_star_limits": {
+    "fainter_limit": 4.2,
+    "brighter_limit": -0.6,
+    "max_stars": 4
+  },
+  "telescope": {
+    "primary_diameter_m": 1.0,
+    "secondary_diameter_m": 0.28,
+    "altitude_m": 2485.0
+  },
+  "camera": {
+    "read_noise_e": 90.0,
+    "dark_current_e_per_s": 110.0,
+    "well_depth_e": 56000.0,
+    "readout_time_s": 0.1
+  },
+  "throughput": {
+    "efficiency": "speculoos_PIRT_1280SciCam_-60",
+    "filter": "zYJ"
+  },
+  "conditions": {
+    "seeing_arcsec": 1.35
+  },
+  "exposure": {
+    "well_fill": 0.7
+  },
+  "precision": {
+    "model": "mphot"
+  },
+  "sources": {
+    "detector.width_pixels": "header (image size) of ref_images/spirit.fits",
+    "detector.height_pixels": "header (image size) of ref_images/spirit.fits",
+    "aperture.radius_pixels": "configs/config.json",
+    "band": "configs/config.json",
+    "detector.bad_pixel_map": "SPECULOOS pipeline, 2025-12-17",
+    "detector.edge_padding_pixels": "configs/config.json",
+    "optimization.grid_spacing_pixels": "configs/config.json",
+    "comparison_star_limits.fainter_limit": "configs/config.json",
+    "comparison_star_limits.brighter_limit": "configs/config.json",
+    "comparison_star_limits.max_stars": "default used since February 2026",
+    "telescope.primary_diameter_m": "header APTDIA of ref_images/spirit.fits",
+    "telescope.secondary_diameter_m": "mphot 5d77712 examples",
+    "telescope.altitude_m": "header ALT-OBS of ref_images/spirit.fits",
+    "camera.read_noise_e": "mphot 5d77712 examples",
+    "camera.dark_current_e_per_s": "mphot 5d77712 examples",
+    "camera.well_depth_e": "mphot 5d77712 examples",
+    "camera.readout_time_s": "mphot 5d77712 examples",
+    "throughput.efficiency": "mphot 5d77712 examples",
+    "throughput.filter": "header FILTER of ref_images/spirit.fits",
+    "conditions.seeing_arcsec": "mphot 5d77712 examples",
+    "exposure.well_fill": "mphot 5d77712 examples",
+    "precision.model": "moved from the decision tree to mphot, December 2026",
+    "detector.matrix_deg_per_pixel": "header plate solution of ref_images/spirit.fits"
+  },
+  "description": "SPIRIT on SPECULOOS-South Callisto, zYJ filter"
+}

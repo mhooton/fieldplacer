@@ -1,7 +1,7 @@
 from datetime import datetime
 import csv
 import json
-from paths import PROJECT_ROOT, get_runs_dir
+from paths import PROJECT_ROOT, get_runs_dir, short_path
 
 def _is_pipe_delimited(target_list_path):
     """
@@ -171,6 +171,42 @@ def create_batch_directory(config=None):
     return batch_dir
 
 
+# Columns of the batch summary
+CSV_COLUMNS = [
+    'gaia_id',
+    'status',
+    'timestamp',
+    'target_ra',
+    'target_dec',
+    'optimal_x',
+    'optimal_y',
+    'detector_center_ra',
+    'detector_center_dec',
+    'target_offset_x',
+    'target_offset_y',
+    'target_offset_ra_arcsec',
+    'target_offset_dec_arcsec',
+    'precision',
+    'n_comparison_stars',
+    'combined_mag',
+    'target_jmag',
+    'target_teff',
+    'distance_to_hazard',
+    'reference_image',
+    'bad_pixel_map',
+    'processing_time_seconds',
+    'error_message',
+    'instrument',
+    'precision_model',
+    'band',
+    'target_mag',
+    'exposure_time_s',
+    'bin_minutes',
+    'rotate_deg',
+    'blended_light'
+]
+
+
 def initialize_batch_csv(batch_dir):
     """
     Create and initialize batch summary CSV file.
@@ -185,38 +221,8 @@ def initialize_batch_csv(batch_dir):
     date_str = datetime.now().strftime("%Y%m%d")
     csv_path = batch_dir / f"batch_summary_{date_str}.csv"
 
-    # Define CSV headers
-    headers = [
-        'gaia_id',
-        'status',
-        'timestamp',
-        'target_ra',
-        'target_dec',
-        'optimal_x',
-        'optimal_y',
-        'detector_center_ra',
-        'detector_center_dec',
-        'target_offset_x',
-        'target_offset_y',
-        'target_offset_ra_arcsec',
-        'target_offset_dec_arcsec',
-        'precision',
-        'n_comparison_stars',
-        'combined_mag',
-        'target_jmag',
-        'target_zyj',
-        'target_teff',
-        'distance_to_hazard',
-        'reference_image',
-        'bad_pixel_map',
-        'processing_time_seconds',
-        'error_message'
-    ]
-
-    # Write header
     with open(csv_path, 'w', newline='') as f:
-        writer = csv.writer(f)
-        writer.writerow(headers)
+        csv.writer(f).writerow(CSV_COLUMNS)
 
     return csv_path
 
@@ -229,36 +235,22 @@ def append_to_batch_csv(csv_path, result):
         csv_path: Path to CSV file
         result: Dictionary with result data
     """
-    row = [
-        result.get('gaia_id', ''),
-        result.get('status', ''),
-        result.get('timestamp', ''),
-        result.get('target_ra', ''),
-        result.get('target_dec', ''),
-        result.get('optimal_x', ''),
-        result.get('optimal_y', ''),
-        result.get('detector_center_ra', ''),
-        result.get('detector_center_dec', ''),
-        result.get('target_offset_x', ''),
-        result.get('target_offset_y', ''),
-        result.get('target_offset_ra_arcsec', ''),
-        result.get('target_offset_dec_arcsec', ''),
-        result.get('precision', ''),
-        result.get('n_comparison_stars', ''),
-        result.get('combined_mag', ''),
-        result.get('target_jmag', ''),
-        result.get('target_zyj', ''),
-        result.get('target_teff', ''),
-        result.get('distance_to_hazard', ''),
-        result.get('reference_image', ''),
-        result.get('bad_pixel_map', ''),
-        result.get('processing_time_seconds', ''),
-        result.get('error_message', '')
-    ]
+    # Use the columns the file already has, so that batches started by older versions can be resumed
+    with open(csv_path, 'r', newline='') as f:
+        columns = next(csv.reader(f))
 
     with open(csv_path, 'a', newline='') as f:
-        writer = csv.writer(f)
-        writer.writerow(row)
+        writer = csv.DictWriter(f, columns, restval='', extrasaction='ignore')
+        writer.writerow({key: '' if value is None else value for key, value in result.items()})
+
+
+def _instrument_settings(config):
+    """
+    Get the settings of the instrument that affect results, in the form they have in a JSON file.
+    """
+    keys = ('instrument', 'precision_model', 'band', 'rotate_deg', 'wcs', 'comparison_star_limits', 'telescope',
+            'camera', 'throughput', 'conditions', 'exposure')
+    return json.loads(json.dumps({key: config[key] for key in keys if key in config}))
 
 
 def save_batch_metadata(batch_dir, date_str, target_list_file, config):
@@ -276,14 +268,15 @@ def save_batch_metadata(batch_dir, date_str, target_list_file, config):
         'batch_date': date_str,
         'created_timestamp': datetime.now().isoformat(),
         'target_list': target_list_file,
-        'bad_pixel_map': str(config['detector']['bad_pixel_map_path']),
-        'reference_image': str(config.get('reference_image', '')),
+        'bad_pixel_map': short_path(config['detector']['bad_pixel_map_path']),
+        'reference_image': short_path(config.get('reference_image')),
         'aperture_radius': config['aperture']['radius_pixels'],
         'grid_spacing': config['optimization']['grid_spacing_pixels'],
         'edge_padding': config['detector']['edge_padding_pixels'],
         'detector_width': config['detector']['width_pixels'],
         'detector_height': config['detector']['height_pixels']
     }
+    metadata['instrument_settings'] = _instrument_settings(config)
 
     metadata_path = batch_dir / 'batch_metadata.json'
     with open(metadata_path, 'w') as f:
@@ -352,6 +345,15 @@ def load_and_validate_batch_metadata(batch_dir, config, force_config=False):
         mismatches.append(
             f"Detector height: {config['detector']['height_pixels']} vs {metadata['detector_height']}"
         )
+
+    original, current = metadata.get('instrument_settings'), _instrument_settings(config)
+    if original is None:
+        # Batches this old used a decision tree, which has been removed
+        original = {'precision_model': 'decision tree'}
+        current = {'precision_model': config['precision_model']}
+    for key in sorted({*original, *current}):
+        if original.get(key) != current.get(key):
+            mismatches.append(f"{key}: {current.get(key)} vs {original.get(key)}")
 
     if mismatches:
         error_msg = "\nERROR: Configuration mismatch detected:\n"

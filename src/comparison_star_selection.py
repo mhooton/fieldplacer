@@ -1,7 +1,19 @@
 import numpy as np
-from coordinate_utils import sky_to_pixel, create_wcs
 from bad_pixel_handling import aperture_contains_bad_pixels
-from precision_prediction import convert_j_to_zyj, combined_mag
+
+
+def combined_mag(mag_array):
+    """
+    Calculate combined magnitude from multiple stars by adding their fluxes.
+
+    Args:
+        mag_array: Array of magnitudes
+
+    Returns:
+        Combined magnitude (scalar)
+    """
+    return -2.5 * np.log10(np.sum(10 ** (-0.4 * mag_array)))
+
 
 def calculate_expansion_factor(config):
     """
@@ -20,7 +32,6 @@ def calculate_expansion_factor(config):
     """
     width_pix = config['detector']['width_pixels']
     height_pix = config['detector']['height_pixels']
-    pixel_scale = config['detector']['pixel_scale_arcsec']
     edge_padding = config['detector']['edge_padding_pixels']
     aperture_radius = config['aperture']['radius_pixels']
 
@@ -30,26 +41,43 @@ def calculate_expansion_factor(config):
     max_distance_y = height_pix - (edge_padding + aperture_radius)
 
     # Query needs to extend this far in all directions from target
-    # So total query size is 2× this distance
-    query_width_arcsec = 2 * max_distance_x * pixel_scale
-    query_height_arcsec = 2 * max_distance_y * pixel_scale
-
-    # Calculate expansion relative to configured FOV
-    width_expansion = query_width_arcsec / (config['field_of_view']['width_arcmin'] * 60)
-    height_expansion = query_height_arcsec / (config['field_of_view']['height_arcmin'] * 60)
+    # So total query size is 2× this distance, relative to the detector size
+    width_expansion = 2 * max_distance_x / width_pix
+    height_expansion = 2 * max_distance_y / height_pix
 
     # Use the larger expansion factor and add small safety margin
     expansion = max(width_expansion, height_expansion) * 1.01
 
     return max(1.0, expansion)
 
+def magnitude_limits(target_mag, config):
+    """
+    Get the range of magnitudes that comparison stars can have.
+
+    Args:
+        target_mag: Target magnitude, in the same band as the comparison stars
+        config: Configuration dictionary
+
+    Returns:
+        brightest, faintest: Magnitudes. brightest is -inf if there is no limit.
+    """
+    limits = config['comparison_star_limits']
+    return target_mag + limits['brighter_limit'], target_mag + limits['fainter_limit']
+
+
+def stars_in_magnitude_range(stars, target_id, target_mag, config):
+    """Get the stars in a table that are within the magnitude limits, leaving out the target."""
+    brightest, faintest = magnitude_limits(target_mag, config)
+    return stars[(stars['source_id'] != int(target_id)) & (stars['mag'] < faintest) & (stars['mag'] > brightest)]
+
+
 def aperture_on_detector(x, y, radius, detector_width, detector_height, padding):
     """
     Check if aperture is fully on detector with padding.
 
     Args:
-        x: Aperture center X coordinate (pixel)
-        y: Aperture center Y coordinate (pixel)
+        x: Aperture center X coordinate (pixel), scalar or array
+        y: Aperture center Y coordinate (pixel), scalar or array
         radius: Aperture radius (pixels)
         detector_width: Detector width (pixels)
         detector_height: Detector height (pixels)
@@ -62,41 +90,40 @@ def aperture_on_detector(x, y, radius, detector_width, detector_height, padding)
     max_x = detector_width - radius - padding
     max_y = detector_height - radius - padding
 
-    return (x >= min_coord and x <= max_x and
-            y >= min_coord and y <= max_y)
+    return (x >= min_coord) & (x <= max_x) & (y >= min_coord) & (y <= max_y)
 
 
 def select_comparison_stars(target_x_det, target_y_det,
                             comp_x, comp_y, comp_jmags,
-                            bad_pixel_map, config, n_comparison=4):
+                            bad_pixel_map, config, n_comparison=None):
     """
     Select optimal comparison stars for differential photometry at a given detector position.
 
     This function filters comparison stars based on:
     1. Detector positioning (aperture must be fully on detector)
     2. Bad pixel contamination (aperture must be clean)
-    3. Minimum separation from target (optional, via config)
+    3. Overlap (aperture must not overlap the target's, or that of a brighter comparison star)
 
     Args:
         target_x_det: Target X position in detector coordinates (pixels)
         target_y_det: Target Y position in detector coordinates (pixels)
         comp_x: Array of comparison star X positions in detector coordinates (pixels)
         comp_y: Array of comparison star Y positions in detector coordinates (pixels)
-        comp_jmags: Array of comparison star J-band magnitudes
+        comp_jmags: Array of comparison star magnitudes, in the instrument's catalogue band
         bad_pixel_map: 2D boolean array where True = bad pixel
         config: Configuration dictionary containing:
                 - detector: width_pixels, height_pixels, edge_padding_pixels
                 - aperture: radius_pixels
-                - comparison_star_limits: (optional) min_separation_pixels
-        n_comparison: Maximum number of comparison stars to select (if None, return all valid)
+                - comparison_star_limits: (optional) max_stars
+        n_comparison: Maximum number of comparison stars to select (if None, uses max_stars, or 4)
 
     Returns:
         dict containing:
             - 'selected_stars': List of indices into comp_stars for selected comparison stars
-            - 'combined_mag': Combined J-band magnitude of selected comparison stars (in zYJ)
+            - 'combined_mag': Combined magnitude of selected comparison stars
             - 'n_valid': Number of valid comparison stars found
             - 'pixel_positions': List of (x, y) tuples for selected stars in detector coords
-            - 'j_magnitudes': List of J-band magnitudes for selected stars
+            - 'j_magnitudes': List of catalogue magnitudes for selected stars
     """
     # Extract config parameters
     det_width = config['detector']['width_pixels']
@@ -104,49 +131,36 @@ def select_comparison_stars(target_x_det, target_y_det,
     aperture_radius = config['aperture']['radius_pixels']
     edge_padding = config['detector']['edge_padding_pixels']
 
-    # Optional minimum separation
-    min_separation = config.get('comparison_star_limits', {}).get('min_separation_pixels', 0)
+    if n_comparison is None:
+        n_comparison = config.get('comparison_star_limits', {}).get('max_stars', 4)
 
-    # Filter comparison stars: on detector, clean apertures, and minimum separation
+    # Filter comparison stars: on detector, and not overlapping the target
+    comp_x, comp_y = np.asarray(comp_x, dtype=float), np.asarray(comp_y, dtype=float)
+    comp_mags = np.asarray(comp_jmags)
+    usable = aperture_on_detector(comp_x, comp_y, aperture_radius, det_width, det_height, edge_padding)
+    usable &= np.hypot(comp_x - target_x_det, comp_y - target_y_det) >= 2 * aperture_radius
+    candidates = np.flatnonzero(usable)
+
+    # Take the brightest with clean apertures, until there are enough
     valid_comps = []
     valid_comp_positions = []
     valid_comp_mags = []
-
-    for j, (cx, cy, jmag) in enumerate(zip(comp_x, comp_y, comp_jmags)):
-        # Check minimum separation from target (if specified)
-        if min_separation > 0:
-            separation = np.sqrt((cx - target_x_det) ** 2 + (cy - target_y_det) ** 2)
-            if separation < min_separation:
-                continue
-
-        # Check if on detector
-        if not aperture_on_detector(cx, cy, aperture_radius, det_width, det_height, edge_padding):
+    for j in candidates[np.argsort(comp_mags[candidates], kind='stable')]:
+        if len(valid_comps) == n_comparison:
+            break
+        if any(np.hypot(comp_x[j] - x, comp_y[j] - y) < 2 * aperture_radius for x, y in valid_comp_positions):
             continue
-
-        # Check if aperture is clean
-        if aperture_contains_bad_pixels(cx, cy, aperture_radius, bad_pixel_map):
+        if aperture_contains_bad_pixels(comp_x[j], comp_y[j], aperture_radius, bad_pixel_map):
             continue
-
-        valid_comps.append(j)
-        valid_comp_positions.append((cx, cy))
-        valid_comp_mags.append(jmag)
-
-    # If n_comparison is specified and we have more valid stars, select the brightest
-    if n_comparison is not None and len(valid_comps) > n_comparison:
-        # Sort by magnitude (brightest first)
-        sorted_indices = np.argsort(valid_comp_mags)[:n_comparison]
-        valid_comps = [valid_comps[i] for i in sorted_indices]
-        valid_comp_positions = [valid_comp_positions[i] for i in sorted_indices]
-        valid_comp_mags = [valid_comp_mags[i] for i in sorted_indices]
+        valid_comps.append(int(j))
+        valid_comp_positions.append((comp_x[j], comp_y[j]))
+        valid_comp_mags.append(comp_mags[j])
 
     # Calculate combined magnitude if we have valid comparison stars
     combined_mag_val = None
     if len(valid_comps) > 0:
         valid_comp_mags = np.array(valid_comp_mags)
-        # Convert J magnitudes to zYJ
-        comp_zyj = convert_j_to_zyj(valid_comp_mags, config)
-        # Calculate combined magnitude
-        combined_mag_val = combined_mag(comp_zyj)
+        combined_mag_val = combined_mag(valid_comp_mags)
 
     return {
         'selected_stars': valid_comps,

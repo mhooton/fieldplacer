@@ -1,20 +1,25 @@
 import os
 import numpy as np
 from astropy.io import fits
-import pandas as pd
 from joblib import Parallel, delayed
 import logging
 
 # Get logger for this module
 logger = logging.getLogger(__name__)
 
-from bad_pixel_handling import aperture_contains_bad_pixels, distance_to_nearest_hazard
-from comparison_star_selection import calculate_expansion_factor, select_comparison_stars, aperture_on_detector
+from blends import find_blended_stars, total_light
+from bad_pixel_handling import aperture_contains_bad_pixels, distance_to_bad_pixels, distance_to_nearest_hazard
+from comparison_star_selection import (aperture_on_detector, calculate_expansion_factor, magnitude_limits,
+                                       select_comparison_stars, stars_in_magnitude_range)
 from coordinate_utils import (UnreachablePositionError, create_wcs, pixel_offset_to_sky, pixel_to_sky,
                               propagate_to_now, sky_to_pixel)
 from gaia_queries import get_field_jmag, get_target_properties
-from precision_prediction import convert_j_to_zyj, prediction_from_DT
-from utils import to_float, create_run_directory
+from precision_models import prepare_model
+from paths import short_path
+from utils import to_float, create_run_directory, output_suffix
+
+# Number of grid positions each worker tests at a time
+POSITIONS_PER_BATCH = 500
 
 import warnings
 warnings.filterwarnings('ignore', message="Warning: 'partition' will ignore the 'mask' of the MaskedArray.*", category=UserWarning)
@@ -22,8 +27,7 @@ warnings.filterwarnings('ignore', message="Warning: 'partition' will ignore the 
 
 def test_single_position(target_x, target_y, target_ra, target_dec,
                          comp_stars, config, bad_pixel_map,
-                         det_width, det_height, aperture_radius, edge_padding,
-                         target_zyj, target_teff):
+                         det_width, det_height, aperture_radius, edge_padding, model):
     """
     Test a single grid position for photometric precision.
 
@@ -34,15 +38,14 @@ def test_single_position(target_x, target_y, target_ra, target_dec,
         target_y: Target Y position on detector (pixels)
         target_ra: Target right ascension (degrees)
         target_dec: Target declination (degrees)
-        comp_stars: Table of comparison stars with ra, dec, j_m columns
+        comp_stars: Table of comparison stars with ra, dec, mag columns
         config: Configuration dictionary
         bad_pixel_map: 2D boolean array where True = bad pixel
         det_width: Detector width (pixels)
         det_height: Detector height (pixels)
         aperture_radius: Aperture radius (pixels)
         edge_padding: Edge padding (pixels)
-        target_zyj: Target star zYJ magnitude
-        target_teff: Target star effective temperature (K)
+        model: Precision model from precision_models.prepare_model, prepared with comp_stars
 
     Returns:
         Dictionary with position results, or None if position is invalid.
@@ -68,7 +71,7 @@ def test_single_position(target_x, target_y, target_ra, target_dec,
     # Select comparison stars for this position
     comp_selection = select_comparison_stars(
         target_x, target_y,
-        comp_x, comp_y, comp_stars['j_m'],
+        comp_x, comp_y, comp_stars['mag'],
         bad_pixel_map, config
     )
 
@@ -76,23 +79,20 @@ def test_single_position(target_x, target_y, target_ra, target_dec,
     if comp_selection['n_valid'] == 0:
         return {'failure_reason': 'no_valid_comps'}
 
-    # Predict precision using Decision Tree
-    features = pd.DataFrame({
-        'Comp stars': [comp_selection['n_valid']],
-        'zYJ mag': [target_zyj],
-        'Combined mag': [to_float(comp_selection['combined_mag'])],
-        'Teff': [target_teff]
-    })
-    precision = to_float(prediction_from_DT(features))
-
     # Return successful result
     return {
         'x': target_x,
         'y': target_y,
-        'precision': precision,
+        **model.score(comp_selection),
         'n_comp': comp_selection['n_valid'],
-        'combined_mag': to_float(comp_selection['combined_mag'])
+        'combined_mag': to_float(comp_selection['combined_mag']),
+        'selected_stars': comp_selection['selected_stars']
     }
+
+def test_positions(positions, *args, **kwargs):
+    """Test several grid positions. Takes a list of (x, y), then the same arguments as test_single_position."""
+    return [test_single_position(x, y, *args, **kwargs) for x, y in positions]
+
 
 def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=False, n_jobs=-1,
                              output_dir=None):
@@ -111,7 +111,7 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
         dict containing:
             - 'optimal_x': Best X pixel position
             - 'optimal_y': Best Y pixel position
-            - 'precision': Predicted precision at optimal position
+            - 'precision': Predicted precision at optimal position (None if not predicted)
             - 'n_comparison_stars': Number of usable comparison stars
             - 'target_ra': Target RA at the current epoch (degrees)
             - 'target_dec': Target Dec at the current epoch (degrees)
@@ -121,7 +121,7 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
 
     # Show BPM information
     bpm_path = config['detector']['bad_pixel_map_path']
-    bpm_filename = os.path.basename(bpm_path)
+    bpm_filename = os.path.basename(bpm_path) or 'none'
     n_bad_pixels = np.sum(bad_pixel_map)
     logger.info(f"Bad pixel map: {bpm_filename}")
     logger.info(f"Using bad pixel map: {n_bad_pixels} bad pixels ({n_bad_pixels / bad_pixel_map.size * 100:.2f}%)")
@@ -135,18 +135,22 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
     target = get_target_properties(gaia_id, config=config, use_local_db=config.get('use_local_db', True))
     # Move the target to the current epoch, as get_field_jmag does for the comparison stars
     target_ra, target_dec = propagate_to_now(target)
-    target_jmag = target['j_m']
+    band = config.get('band', 'J')
+    target_mag = target['mag']
     target_teff = target['teff_val']
     if target['j_estimated']:
         logger.warning(f"Target J magnitude was estimated from G+Teff — precision prediction will be approximate")
+    blended = find_blended_stars(gaia_id, target, config)
 
     # Get comparison stars for the expanded field
-    jmag_data = get_field_jmag(gaia_id, config, expansion_factor=expansion,
-                               use_local_db=config.get('use_local_db', True))
-    logger.info(f"Gaia query returned {len(jmag_data)} comparison stars")
+    brightest, faintest = magnitude_limits(target_mag, config)
+    field_stars = get_field_jmag(gaia_id, config, expansion_factor=expansion,
+                                 use_local_db=config.get('use_local_db', True),
+                                 max_mag=faintest)
+    logger.info(f"Gaia query returned {len(field_stars)} comparison stars")
 
     teff_str = f"{target_teff:.0f}K" if target_teff is not None else "unknown"
-    logger.info(f"Target: RA={target_ra:.6f}, Dec={target_dec:.6f}, J={target_jmag:.3f}, Teff={teff_str}")
+    logger.info(f"Target: RA={target_ra:.6f}, Dec={target_dec:.6f}, {band}={target_mag:.3f}, Teff={teff_str}")
 
     # Get detector parameters
     det_width = config['detector']['width_pixels']
@@ -159,18 +163,8 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
     logger.info(f"Grid spacing: {grid_spacing} px")
 
     # Filter comparison stars by magnitude (relative to target)
-    fainter_limit = config['comparison_star_limits']['fainter_limit']
-    brighter_limit = config['comparison_star_limits']['brighter_limit']
-
-    logger.info(f"Magnitude limits: target J={target_jmag:.3f}, range=[{target_jmag + brighter_limit:.3f},"
-                 f"{target_jmag+ fainter_limit:.3f}]")
-
-
-    comp_stars = jmag_data[
-        (jmag_data['source_id'] != int(gaia_id)) &
-        (jmag_data['j_m'] < target_jmag + fainter_limit) &
-        (jmag_data['j_m'] > target_jmag + brighter_limit)
-        ]
+    logger.info(f"Magnitude limits: target {band}={target_mag:.3f}, range=[{brightest:.3f},{faintest:.3f}]")
+    comp_stars = stars_in_magnitude_range(field_stars, gaia_id, target_mag, config)
 
     logger.info(f"Potential comparison stars in magnitude range: {len(comp_stars)}")
 
@@ -178,6 +172,10 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
         logger.info("No comparison stars found in magnitude range!")
         logger.info("Cannot create precision map without comparison stars.")
         raise ValueError("Cannot optimize without comparison stars")
+
+    model, comp_stars = prepare_model(target, comp_stars, config)
+    if len(comp_stars) == 0:
+        raise ValueError("Cannot optimize without comparison stars: all of them would saturate")
 
     # Create grid of target positions
     x_positions = np.arange(aperture_radius + edge_padding,
@@ -193,30 +191,22 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
     # Store results
     results = []
 
-    if target_teff is None:
-        raise ValueError(
-            f"Target star {gaia_id} has no effective temperature — "
-            f"cannot run Decision Tree prediction."
-        )
-
-    # Convert target J-mag to zYJ once
-    target_zyj = to_float(convert_j_to_zyj(target_jmag, config))
-
     # Run parallel grid search
     logger.info(f"Running parallel grid search using {n_jobs if n_jobs != -1 else 'all available'} CPU cores...")
 
     parallel_verbose = 10 if logging.getLogger().getEffectiveLevel() <= logging.DEBUG else 0
 
-    all_results = Parallel(n_jobs=n_jobs, verbose=parallel_verbose)(
-        delayed(test_single_position)(
-            target_x, target_y, target_ra, target_dec,
+    # Send positions to the workers in batches, as sending the star table with each one is slow
+    positions = [(x, y) for x in x_positions for y in y_positions]
+    batch_results = Parallel(n_jobs=n_jobs, verbose=parallel_verbose)(
+        delayed(test_positions)(
+            positions[start:start + POSITIONS_PER_BATCH], target_ra, target_dec,
             comp_stars, config, bad_pixel_map,
-            det_width, det_height, aperture_radius, edge_padding,
-            target_zyj, target_teff
+            det_width, det_height, aperture_radius, edge_padding, model
         )
-        for target_x in x_positions
-        for target_y in y_positions
+        for start in range(0, len(positions), POSITIONS_PER_BATCH)
     )
+    all_results = [result for batch in batch_results for result in batch]
 
     # Process results and collect diagnostics
     results = []
@@ -249,26 +239,29 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
         logger.info(f"  - Bad pixel contamination too high")
         raise ValueError("No valid positions found - detector may be too contaminated with bad pixels")
 
-    # Find best precision
-    precisions = np.array([r['precision'] for r in results])
-    best_precision = np.min(precisions)
+    # Find best precision (or score, if the model does not predict precision)
+    scores = np.array([r['score'] for r in results])
+    best_score = np.min(scores)
+    score_name = 'precision' if model.predicts_precision else 'combined magnitude'
 
-    # Get all positions with best precision
-    optimal_positions = [r for r in results if r['precision'] == best_precision]
+    # Get all positions as good as the best
+    optimal_positions = [r for r in results if r['score'] <= best_score + model.tolerance]
 
-    logger.info(f"\nBest precision: {best_precision:.6f}")
-    logger.info(f"Number of positions with best precision: {len(optimal_positions)}")
-    logger.info(f"Precision range: [{np.min(precisions):.6f}, {np.max(precisions):.6f}]")
-    logger.info(f"Mean precision: {np.mean(precisions):.6f}")
+    logger.info(f"\nBest {score_name}: {best_score:.6f}")
+    within = f" (to within {model.tolerance:.2g})" if model.tolerance else ''
+    logger.info(f"Number of positions with best {score_name}{within}: {len(optimal_positions)}")
+    logger.info(f"{score_name.capitalize()} range: [{np.min(scores):.6f}, {np.max(scores):.6f}]")
+    logger.info(f"Mean {score_name}: {np.mean(scores):.6f}")
 
     # Break ties by maximizing distance to nearest hazard (bad pixel or edge)
     if len(optimal_positions) > 1:
+        distances = distance_to_bad_pixels(bad_pixel_map)
         best_distance = -np.inf
         best_result = None
 
         for result in optimal_positions:
             dist = distance_to_nearest_hazard(result['x'], result['y'],
-                                              bad_pixel_map, det_width, det_height, edge_padding)
+                                              bad_pixel_map, det_width, det_height, edge_padding, distances)
             if dist > best_distance:
                 best_distance = dist
                 best_result = result
@@ -280,6 +273,10 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
     logger.info(f"\nOptimal position: X={best_result['x']:.1f}, Y={best_result['y']:.1f}")
     logger.info(f"Distance to nearest hazard (bad pixel or edge): {best_distance:.2f} pixels")
     logger.info(f"Number of comparison stars: {best_result['n_comp']}")
+    if config['detector'].get('flips_at_meridian'):
+        other_side = 'without --rotate' if config.get('rotate_deg') else 'with --rotate 180'
+        logger.warning(f"This mount turns the image by 180 degrees at the meridian, so this position is only right "
+                       f"on one side of it. Run again {other_side} for the other side.")
 
     # Calculate additional positioning information
     # Center of detector in detector coordinates
@@ -331,36 +328,38 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
         for result in results:
             coarse_x_idx = x_pos_to_idx[int(result['x'])]
             coarse_y_idx = y_pos_to_idx[int(result['y'])]
-            precision_map[coarse_y_idx, coarse_x_idx] = result['precision']
+            precision_map[coarse_y_idx, coarse_x_idx] = result['score']
 
         n_filled = np.sum(np.isfinite(precision_map))
         logger.info(f"Precision map contains {n_filled} valid positions")
 
         # Generate output filename
         run_dir = create_run_directory(gaia_id, output_dir=output_dir, config=config)
-        ref_image_base = 'noref'
-        if 'reference_image' in config:
-            ref_image_base = os.path.splitext(os.path.basename(config['reference_image']))[0]
-        badpix_base = os.path.splitext(os.path.basename(config['detector']['bad_pixel_map_path']))[0]
-        map_output_path = run_dir / f'precision_map_{gaia_id}_{ref_image_base}_{badpix_base}.fits'
+        map_output_path = run_dir / f'precision_map_{gaia_id}_{output_suffix(config)}.fits'
 
         logger.info(f"Saving precision map FITS to: {map_output_path}")
 
         # Save to FITS with coarse grid parameters
         hdu = fits.PrimaryHDU(precision_map)
-        hdu.header['BUNIT'] = 'precision'
+        hdu.header['BUNIT'] = model.score_unit
         hdu.header['GAIA_ID'] = str(gaia_id)
         hdu.header['TARG_RA'] = (target_ra, 'Target RA (deg)')
         hdu.header['TARG_DEC'] = (target_dec, 'Target Dec (deg)')
-        hdu.header['TARG_J'] = (target_jmag, 'Target J magnitude')
+        if target['j_m'] is not None:
+            hdu.header['TARG_J'] = (float(target['j_m']), 'Target J magnitude')
         hdu.header['TARG_TEFF'] = (target_teff, 'Target Teff (K)')
         hdu.header['OPT_X'] = (best_result['x'], 'Optimal X position (detector coords)')
         hdu.header['OPT_Y'] = (best_result['y'], 'Optimal Y position (detector coords)')
-        hdu.header['OPT_PREC'] = (best_precision, 'Optimal precision')
+        hdu.header['OPT_PREC'] = (best_result['score'], f'Optimal {score_name}')
 
         if 'reference_image' in config:
-            hdu.header['REFIMAGE'] = (str(config['reference_image']), 'Reference FITS image')
-        hdu.header['BADPXMAP'] = (str(config['detector']['bad_pixel_map_path']), 'Bad pixel map file')
+            hdu.header['REFIMAGE'] = (short_path(config['reference_image']), 'Reference FITS image')
+        hdu.header['INSTRUME'] = (config['instrument'], 'Instrument profile')
+        hdu.header['PRECMODL'] = (model.name, 'Precision model')
+        hdu.header['BAND'] = (band, 'Catalogue band')
+        hdu.header['TARG_MAG'] = (float(target_mag), 'Target magnitude in this band')
+        hdu.header['ROTATE'] = (config['rotate_deg'], 'Detector rotation added (deg)')
+        hdu.header['BADPXMAP'] = (short_path(config['detector']['bad_pixel_map_path']), 'Bad pixel map file')
 
         # Coarse grid parameters
         hdu.header['APERTURE'] = (aperture_radius, 'Aperture radius (detector pixels)')
@@ -371,12 +370,17 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
         hdu.header['DET_NX'] = (det_width, 'Detector width (detector pixels)')
         hdu.header['DET_NY'] = (det_height, 'Detector height (detector pixels)')
 
-        hdu.header['COMPFNT'] = (fainter_limit, 'Comp star fainter limit (mag)')
-        hdu.header['COMPBRT'] = (brighter_limit, 'Comp star brighter limit (mag)')
+        limits = config['comparison_star_limits']
+        hdu.header['COMPFNT'] = (limits['fainter_limit'], 'Comp star fainter limit (mag)')
+        if np.isfinite(limits['brighter_limit']):
+            hdu.header['COMPBRT'] = (limits['brighter_limit'], 'Comp star brighter limit (mag)')
         hdu.header['NCOMPALL'] = (len(comp_stars), 'Total potential comp stars')
         hdu.header['NVALID'] = (len(results), 'Number of valid positions')
 
-        hdu.header['COMMENT'] = 'Predicted photometric precision at grid positions'
+        if model.predicts_precision:
+            hdu.header['COMMENT'] = 'Predicted photometric precision at grid positions'
+        else:
+            hdu.header['COMMENT'] = 'Combined magnitude of comparison stars at grid positions'
         hdu.header['COMMENT'] = f'Coarse grid: each pixel = {grid_spacing}x{grid_spacing} detector pixels'
         hdu.header['COMMENT'] = 'NaN values indicate invalid positions'
 
@@ -386,10 +390,8 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
 
         # Create PNG visualization
         save_precision_map_png(precision_map, config, gaia_id,
-                               best_result['x'], best_result['y'], best_precision,
-                               det_width, det_height, output_dir=output_dir)
-
-    target_jmag_val = float(target_jmag)
+                               best_result['x'], best_result['y'], best_result['score'],
+                               det_width, det_height, output_dir=output_dir, score_name=score_name)
 
     return {
         'optimal_x': best_result['x'],
@@ -406,8 +408,14 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
         'target_offset_y': offset_y,
         'target_offset_ra_arcsec': offset_ra_arcsec,
         'target_offset_dec_arcsec': offset_dec_arcsec,
-        'target_jmag': target_jmag_val,
-        'target_zyj': target_zyj,
+        'target_jmag': None if target['j_m'] is None else float(target['j_m']),
         'target_teff': target_teff,
+        'target_mag': float(target_mag),
+        'band': band,
+        'precision_model': model.name,
+        'blended_stars': blended,
+        'blended_light': total_light(blended),
+        'comparison_star_ids': [int(star) for star in comp_stars['source_id'][best_result['selected_stars']]],
+        **model.details(best_result),
         'precision_map': precision_map
     }

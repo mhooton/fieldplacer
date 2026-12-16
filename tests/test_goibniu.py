@@ -35,7 +35,6 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / 'src'
 sys.path.insert(0, str(SRC))
 
-import bad_pixel_handling
 import coordinate_utils
 import gaia_queries
 import optimization
@@ -43,6 +42,8 @@ import predict_target_precision
 import visualization
 from comparison_star_selection import calculate_expansion_factor
 from config import load_config
+from paths import get_runs_dir, short_path
+from precision_models import prepare_model
 
 TARGET = 111
 WIDTH, HEIGHT = 1024, 1280  # SPIRIT
@@ -99,21 +100,20 @@ class GoibniuTestCase(unittest.TestCase):
 
         patches = [
             mock.patch.dict(os.environ, {'GAIADATABASEPATH': str(self.dir / 'gaia.db'), 'N_CORES': '1'}),
-            # Never contact the bad pixel map server, even if credentials.py exists
-            mock.patch.object(bad_pixel_handling, 'CREDENTIALS_AVAILABLE', False),
             mock.patch.object(visualization.SkyView, 'get_images', side_effect=ConnectionError('offline')),
             warnings.catch_warnings(),
         ]
         for patch in patches:
             patch.__enter__()
             self.addCleanup(patch.__exit__, None, None, None)
+        gaia_queries._recent_query.cache_clear()
         warnings.simplefilter('ignore')
         logging.disable(logging.CRITICAL)
         self.addCleanup(logging.disable, logging.NOTSET)
 
     def write_config(self, **changes):
         config = json.loads((ROOT / 'configs' / 'config.json').read_text())
-        config.update(runs_dir=str(self.runs), use_latest_BPM=False, use_local_db=True)
+        config.update(runs_dir=str(self.runs), use_local_db=True)
         config['detector']['bad_pixel_map_path'] = str(self.clean_bpm)
         config['optimization']['grid_spacing_pixels'] = 80
         config.update(changes)
@@ -362,7 +362,7 @@ class TestModes(GoibniuTestCase):
         logging.disable(logging.NOTSET)
         with self.assertLogs(predict_target_precision.logger, 'INFO') as logs:
             output = self.run_main('--target', str(TARGET))
-        self.assertTrue(any('Decision Tree prediction' in line for line in logs.output))
+        self.assertTrue(any('Precision: ' in line for line in logs.output))
         self.assertTrue(output.rstrip().endswith('=' * 60), output)
 
     def test_centred_matches_optimiser_at_centre(self):
@@ -375,9 +375,9 @@ class TestModes(GoibniuTestCase):
         stars = gaia_queries.get_field_jmag(TARGET, config, calculate_expansion_factor(config))
         stars = stars[(stars['j_m'] > 12.0 - 0.6) & (stars['j_m'] < 12.0 + 4.2)]
         self.assertGreater(len(stars), 4)
+        model, stars = prepare_model(target, stars, config)
         expected = optimization.test_single_position(
-            WIDTH / 2, HEIGHT / 2, ra, dec, stars, config, bad_pixel_map, WIDTH, HEIGHT, 6, 10,
-            (12.0 - 0.122) / 0.9159, 3000.0)
+            WIDTH / 2, HEIGHT / 2, ra, dec, stars, config, bad_pixel_map, WIDTH, HEIGHT, 6, 10, model)
         self.assertEqual(expected['n_comp'], 4)
 
         logging.disable(logging.NOTSET)
@@ -387,8 +387,7 @@ class TestModes(GoibniuTestCase):
         np.testing.assert_allclose(wcs.call_args.args[:4], (ra, dec, WIDTH / 2, HEIGHT / 2), atol=1e-8)
         output = '\n'.join(logs.output)
         self.assertIn('Number of comparison stars: 4', output)
-        self.assertIn(f"Combined magnitude (without target): {expected['combined_mag']:.3f}", output)
-        self.assertIn(f"Decision Tree prediction: {expected['precision']:.6f}", output)
+        self.assertIn(f"Precision: {expected['precision']:.6f} in 10 min", output)
 
     def test_map_and_viz_single(self):
         self.run_main('--target', str(TARGET), '--optimize', '--save', '--map', '--viz')
@@ -427,10 +426,13 @@ class TestOnlineGaia(GoibniuTestCase):
         target['teff_val'] = MaskedColumn([0.0], mask=[True])
         field = Table({'source_id': [1, 2], 'ra': [self.ra + 0.02, self.ra - 0.02],
                        'dec': [self.dec + 0.01] * 2, 'pmra': [0.0] * 2, 'pmdec': [0.0] * 2,
-                       'ref_epoch': [2015.5] * 2, 'j_m': [12.5, 13.0], 'teff_val': [5000.0] * 2},
+                       'ref_epoch': [2015.5] * 2, 'phot_g_mean_mag': [14.5, 15.0], 'j_m': [12.5, 13.0], 'teff_val': [5000.0] * 2},
                       masked=True)  # as the archive returns
 
+        self.queries = []
+
         def launch_job_async(adql):
+            self.queries.append(adql)
             table = field if 'BETWEEN' in adql else target
             return types.SimpleNamespace(get_results=lambda: table.copy())
 
@@ -444,11 +446,32 @@ class TestOnlineGaia(GoibniuTestCase):
         self.run_main('--target', str(TARGET), '--optimize', '--save', '--map', '--viz', use_local_db=False)
         self.assertEqual(len(self.files()), 4)
 
+    def test_online_archive_is_used_if_there_is_no_database(self):
+        del os.environ['GAIADATABASEPATH']
+        with mock.patch.object(gaia_queries, 'DEFAULT_DB_PATH', str(self.dir / 'missing.db')):
+            output = self.run_main('--target', str(TARGET), '--optimize', use_local_db=None)
+        self.assertIn('online Gaia archive', output)
+        self.assertEqual(len(self.queries), 3)  # target, field, and stars close to the target
+
+    def test_missing_database_is_explained(self):
+        # The user expects the database, so the much slower archive must not be used without saying so
+        for setting in (None, True):
+            error = io.StringIO()
+            with contextlib.redirect_stderr(error), self.assertRaises(SystemExit):
+                self.run_main('--target', str(TARGET), '--optimize', use_local_db=setting)
+            self.assertIn('Gaia database was not found', error.getvalue())
+        self.assertEqual(self.queries, [])
+
+    def test_archive_is_asked_once_for_each_set_of_stars(self):
+        self.run_main('--target', str(TARGET), '--optimize', '--viz', use_local_db=False)
+        self.assertEqual(len(self.queries), len(set(self.queries)))
+        self.assertEqual(len(self.queries), 3)
+
     def test_centred_without_local_database(self):
         logging.disable(logging.NOTSET)
         with self.assertLogs(predict_target_precision.logger, 'INFO') as logs:
             self.run_main('--target', str(TARGET), use_local_db=False)
-        self.assertTrue(any('Decision Tree prediction' in line for line in logs.output))
+        self.assertTrue(any('Precision: ' in line for line in logs.output))
 
     def test_missing_teff_uses_fallback(self):
         config = self.load_config(use_local_db=False, teff_fallback=2800.0)
@@ -461,12 +484,35 @@ class TestSettings(GoibniuTestCase):
     def test_named_bad_pixel_map_is_used(self):
         self.assertIn(f'Using: {self.clean_bpm}', self.run_main('--target', str(TARGET), '--optimize'))
 
-    def test_command_line_overrides_use_latest_bpm(self):
-        self.assertNotIn(f'Using: {self.clean_bpm}',
-                         self.run_main('--target', str(TARGET), '--optimize', '--download-bpm'))
-        self.assertIn(f'Using: {self.clean_bpm}',
-                      self.run_main('--target', str(TARGET), '--optimize', '--no-download-bpm',
-                                    use_latest_BPM=True))
+    def test_bad_pixel_map_can_be_given_on_the_command_line(self):
+        other = self.dir / 'other.fits'
+        other.write_bytes(self.clean_bpm.read_bytes())
+        self.assertIn(f'Using: {other.resolve()}',
+                      self.run_main('--target', str(TARGET), '--optimize', '--bad-pixel-map', str(other)))
+        # Or by the name of one in BPMs/
+        name = '1_BadPixelMap_20251217.fits'
+        self.assertIn(f"Using: {ROOT / 'BPMs' / name}",
+                      self.run_main('--target', str(TARGET), '--optimize', '--bad-pixel-map', name))
+
+    def test_missing_bad_pixel_map_is_explained(self):
+        error = io.StringIO()
+        with contextlib.redirect_stderr(error), self.assertRaises(SystemExit):
+            self.run_main('--target', str(TARGET), '--optimize', '--bad-pixel-map', 'nosuch.fits')
+        self.assertIn('not found', error.getvalue())
+
+    def test_old_bad_pixel_map_setting_is_not_ignored_silently(self):
+        self.assertIn('use_latest_BPM', self.run_main('--target', str(TARGET), use_latest_BPM=True))
+
+    def test_where_results_go(self):
+        with mock.patch.dict(os.environ, {'GOIBNIU_RUNS_DIR': str(self.dir / 'elsewhere')}):
+            self.assertEqual(get_runs_dir({}), self.dir / 'elsewhere')
+            self.assertEqual(get_runs_dir({'runs_dir': str(self.runs)}), self.runs)
+        self.assertEqual(get_runs_dir({}), ROOT / 'runs')
+
+    def test_supplied_settings_do_not_depend_on_a_particular_computer(self):
+        config = json.loads((ROOT / 'configs' / 'config.json').read_text())
+        self.assertNotIn('runs_dir', config)
+        self.assertNotIn('use_local_db', config)
 
 
 class TestBatch(GoibniuTestCase):
@@ -497,13 +543,23 @@ class TestBatch(GoibniuTestCase):
 
     def test_resume_keeps_bad_pixel_map_and_folder(self):
         summary = self.start_batch_on('20260101')
-        self.batch('--resume', '20260101', use_latest_BPM=True)
+        self.batch('--resume', '20260101', '--bad-pixel-map', '1_BadPixelMap_20251217.fits')
         with open(summary) as f:
             rows = list(csv.DictReader(f))
         self.assertEqual([(row['gaia_id'], row['status'], row['bad_pixel_map']) for row in rows],
                          [(str(TARGET), 'SUCCESS', str(self.clean_bpm)), ('1000', 'SUCCESS', str(self.clean_bpm))])
         self.assertEqual(len(list((self.runs / '1000_20260101').iterdir())), 4)
         self.assertFalse((self.runs / f'1000_{self.today}').exists())
+
+    def test_resume_finds_a_map_in_the_repository(self):
+        # Saved without the place where goibniu is installed, so that results can be moved and shared
+        name = 'BPMs/1_BadPixelMap_20251217.fits'
+        self.assertEqual(short_path(ROOT / name), name)
+        self.batch('--bad-pixel-map', '1_BadPixelMap_20251217.fits')
+        metadata = json.loads((self.runs / f'batch_{self.today}' / 'batch_metadata.json').read_text())
+        self.assertEqual(metadata['bad_pixel_map'], name)
+        self.target_list.write_text(f'a b {TARGET}\na b 1000\n')
+        self.assertIn(f'Using: {ROOT / name}', self.batch('--resume', self.today))
 
     def test_resume_stops_if_bad_pixel_map_is_missing(self):
         summary = self.start_batch_on('20260101')
