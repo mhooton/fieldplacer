@@ -1,0 +1,7 @@
+{# Every page, under its heading. The theme's own sidebar shows only the pages
+   below the current one, which here is none. #}
+<nav class="bd-docs-nav bd-links" aria-label="Pages">
+  <div class="bd-toc-item navbar-nav">
+    {{ generate_toctree_html("sidebar", startdepth=0, show_nav_level=1, maxdepth=1, collapse=False, includehidden=True, titles_only=True) }}
+  </div>
+</nav>

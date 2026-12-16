@@ -2,6 +2,7 @@
 Tests for using fieldplacer with any instrument: profiles, FITS headers, the setup program and the
 precision models. They need no network, server or Gaia database. From the top of the repository, run:
 
+    pip install -e ".[image]"
     python -m unittest discover tests
 
 Tests that need mphot, twirl or photutils are skipped if they are not installed.
@@ -27,23 +28,13 @@ from astropy.wcs import WCS
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_fieldplacer import HEIGHT, TARGET, WIDTH, FieldplacerTestCase
 
-import bad_pixel_handling
-import batch_processing
-import blends
-import coordinate_utils
-import fits_reader
-import gaia_queries
-import image_analysis
-import instrument_profile
-import noise_model
-import observatories
-import optimization
-import precision_models
-import predict_target_precision
-import setup_instrument
-from comparison_star_selection import aperture_on_detector, calculate_expansion_factor, select_comparison_stars
-from config import load_config
-from instrument_profile import MATRIX, describe_matrix, matrix_from_angles
+from fieldplacer import (bad_pixel_handling, batch_processing, blends, coordinate_utils, fits_reader, gaia_queries,
+                         image_analysis, instrument_profile, noise_model, observatories, optimization,
+                         precision_models, predict_target_precision, setup_instrument)
+from fieldplacer.comparison_star_selection import (aperture_on_detector, calculate_expansion_factor,
+                                                   select_comparison_stars)
+from fieldplacer.config import load_config
+from fieldplacer.instrument_profile import MATRIX, describe_matrix, matrix_from_angles
 
 HAS_MPHOT = importlib.util.find_spec('mphot') is not None
 HAS_IMAGE_TOOLS = all(importlib.util.find_spec(name) for name in ('twirl', 'photutils'))
@@ -856,14 +847,14 @@ class TestBlends(InstrumentTestCase):
         self.add_star(0.5)
         path = self.save_profile(make_profile())
         logging.disable(logging.NOTSET)
-        with self.assertLogs('blends', 'WARNING') as logs:
+        with self.assertLogs('fieldplacer.blends', 'WARNING') as logs:
             self.run_main('--instrument', path, '--target', str(TARGET), '--optimize', '--save')
         self.assertIn('inside the aperture', logs.output[0])
         self.assertIn('6% to the target', logs.output[0])
         result = json.loads((self.runs / f'{TARGET}_{self.today}_test' / f'optimization_{TARGET}.json').read_text())
         self.assertEqual([star['gaia_id'] for star in result['blended_stars']], [5])
         self.assertNotIn(5, result['comparison_star_ids'])
-        with self.assertLogs('blends', 'WARNING'):
+        with self.assertLogs('fieldplacer.blends', 'WARNING'):
             self.run_main('--instrument', path, '--target', str(TARGET), '--centered')
 
     def test_field_with_no_stars_is_explained(self):
@@ -1052,7 +1043,7 @@ class TestMphot(InstrumentTestCase):
 class TestWithoutMphot(InstrumentTestCase):
 
     def test_error_says_what_to_do(self):
-        with mock.patch.dict(sys.modules, {'mphot': None}), self.assertRaisesRegex(ImportError, 'environment.yml'):
+        with mock.patch.dict(sys.modules, {'mphot': None}), self.assertRaisesRegex(ImportError, 'pip install mphot'):
             self.optimise(self.profile_config(precision__model='mphot'))
 
     def test_spirit_stops_before_the_first_target(self):
@@ -1060,7 +1051,7 @@ class TestWithoutMphot(InstrumentTestCase):
         with mock.patch.dict(sys.modules, {'mphot': None}), contextlib.redirect_stderr(error), \
                 self.assertRaises(SystemExit):
             self.run_main('--target', str(TARGET), '--optimize')
-        self.assertIn('environment.yml', error.getvalue())
+        self.assertIn('pip install mphot', error.getvalue())
 
     def test_other_models_still_work(self):
         with mock.patch.dict(sys.modules, {'mphot': None}):
@@ -1121,17 +1112,16 @@ class TestCurves(FieldplacerTestCase):
     def test_downloaded_filters(self):
         table = Table({'Wavelength': [8000.0, 8500.0, 9000.0], 'Transmission': [-0.001, 0.9, 0.1]})
         table['Wavelength'].unit = 'AA'
-        with mock.patch.object(noise_model, 'CURVES_DIR', self.dir):
-            with mock.patch('astroquery.svo_fps.SvoFps.get_transmission_data', return_value=table) as download:
-                for _ in range(2):
-                    path = noise_model.find_curve('LasCumbres/LasCumbres.PS_z', 'filters')
-                np.testing.assert_allclose(noise_model.read_curve(path), [[0.8, 0], [0.85, 0.9], [0.9, 0.1]])
-                download.assert_called_once()  # and kept after that
-            with mock.patch('astroquery.svo_fps.SvoFps.get_transmission_data', side_effect=IndexError('No filter')):
-                with self.assertRaisesRegex(FileNotFoundError, 'Nowhere/Nothing.x.*No filter'):
-                    noise_model.find_curve('Nowhere/Nothing.x', 'filters')
-                with self.assertRaisesRegex(FileNotFoundError, 'No throughput curve'):
-                    noise_model.find_curve('Nowhere/Nothing.x', 'systems')
+        with mock.patch('astroquery.svo_fps.SvoFps.get_transmission_data', return_value=table) as download:
+            for _ in range(2):
+                path = noise_model.find_curve('LasCumbres/LasCumbres.PS_z', 'filters')
+            np.testing.assert_allclose(noise_model.read_curve(path), [[0.8, 0], [0.85, 0.9], [0.9, 0.1]])
+            download.assert_called_once()  # and kept after that
+        with mock.patch('astroquery.svo_fps.SvoFps.get_transmission_data', side_effect=IndexError('No filter')):
+            with self.assertRaisesRegex(FileNotFoundError, 'Nowhere/Nothing.x.*No filter'):
+                noise_model.find_curve('Nowhere/Nothing.x', 'filters')
+            with self.assertRaisesRegex(FileNotFoundError, 'No throughput curve'):
+                noise_model.find_curve('Nowhere/Nothing.x', 'systems')
 
     def test_suggested_band(self):
         for name, band in (('g', 'BP'), ('r', 'G'), ('i', 'RP'), ('I+z', 'RP'), ('J', 'J'), ('zYJ', 'J')):
@@ -1256,6 +1246,40 @@ class TestSetup(FieldplacerTestCase):
 
     def saved(self):
         return instrument_profile.load_profile(self.profile)
+
+    def test_instrument_is_saved_and_used_by_name(self):
+        image, self.profile = self.write_image(**self.complete), 'mycamera'
+        status, output = self.setup('--fits', image, '--yes', *self.extra)
+        self.assertEqual(status, 0, output)
+        self.assertIn('fieldplacer --instrument mycamera', output)
+        path = self.dir / 'home' / 'instruments' / 'mycamera.json'
+        self.assertTrue(path.is_file())
+        self.assertIn('mycamera', instrument_profile.available_instruments())
+        self.assertEqual(self.saved()['name'], 'mycamera')
+        self.assertIn('already exists', self.setup('--fits', image, '--yes', *self.extra)[1])
+
+    def test_name_of_a_supplied_instrument(self):
+        image, self.profile = self.write_image(**self.complete), 'spirit'
+        status, output = self.setup('--fits', image, '--yes', *self.extra)
+        self.assertEqual(status, 1)
+        self.assertIn('supplied with fieldplacer', output)
+        status, output = self.setup('--fits', image, '--yes', '--overwrite', *self.extra)
+        self.assertEqual(status, 0, output)
+        self.assertEqual(self.saved()['detector']['width_pixels'], 900)
+
+    def test_other_files_in_the_current_folder_are_not_instruments(self):
+        (self.dir / 'spirit.json').write_text('{}')
+        with contextlib.chdir(self.dir):
+            self.assertEqual(instrument_profile.load_profile('spirit')['name'], 'spirit')
+
+    def test_downloaded_filter_is_saved_by_name(self):
+        table = Table({'Wavelength': [5000.0, 6000.0, 7000.0], 'Transmission': [0.0, 0.9, 0.0]})
+        table['Wavelength'].unit = 'AA'
+        with mock.patch('astroquery.svo_fps.SvoFps.get_transmission_data', return_value=table):
+            status, output = self.setup('--fits', self.write_image(**self.complete), '--yes', *self.extra,
+                                        '--set', 'throughput.filter=Generic/Johnson.R')
+        self.assertEqual(status, 0, output)
+        self.assertEqual(self.saved()['throughput']['filter'], 'Generic/Johnson.R')
 
     def test_complete_image(self):
         status, output = self.setup('--fits', self.write_image(**self.complete), '--yes', *self.extra)

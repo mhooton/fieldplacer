@@ -1,0 +1,59 @@
+# Runs on every pull request and on every change to main.
+name: Tests
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  MPLBACKEND: Agg
+
+jobs:
+  tests:
+    name: Python ${{ matrix.python-version }}, ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest Python in the README, and the newest. The image tools do not
+          # support the newest astropy yet, so one job goes without them.
+          - {os: ubuntu-latest, python-version: "3.11", extra: "[image]"}
+          - {os: ubuntu-latest, python-version: "3.14", extra: ""}
+          - {os: macos-latest, python-version: "3.13", extra: "[image]"}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install it
+        run: python -m pip install ".${{ matrix.extra }}"
+      - name: Run the tests
+        run: python -m unittest discover tests
+      # Away from the repository, so that only what was installed is used
+      - name: Run the command
+        working-directory: ${{ runner.temp }}
+        run: |
+          fieldplacer --version
+          fieldplacer setup --help
+
+  # As Read the Docs builds the site. Any warning fails it, such as a link to a
+  # page or heading that no longer exists.
+  docs:
+    name: Documentation
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install Sphinx
+        run: python -m pip install -r docs/requirements.txt
+      - name: Build the site
+        run: python -m sphinx -W --keep-going -b html docs site

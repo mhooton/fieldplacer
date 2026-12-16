@@ -16,7 +16,6 @@ binned   scatter of the binned light curve. This also includes slow systematic e
          mphot does not predict.
 """
 import argparse
-import sys
 import warnings
 from pathlib import Path
 
@@ -24,12 +23,10 @@ import numpy as np
 import pandas as pd
 from astropy.io import fits
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'src'))
-
-from config import load_config
-from coordinate_utils import sky_to_offset
-from gaia_queries import get_bright_stars, use_local_database
-from noise_model import MphotNoise, ensemble_noise
+from fieldplacer.config import load_config
+from fieldplacer.coordinate_utils import sky_to_offset
+from fieldplacer.gaia_queries import get_bright_stars, use_local_database
+from fieldplacer.noise_model import MphotNoise, ensemble_noise
 
 APERTURE = 'FLUX_5'  # twice the core radius, which loses little light
 N_COMPARISON = 10

@@ -1,0 +1,11 @@
+/* Line the cards up with the text. */
+.bd-article .sd-container-fluid { padding-left: 0; padding-right: 0; }
+
+/* The figure is drawn on white, so give it a frame in the dark theme. */
+html[data-theme="dark"] .bd-article img { background: #fff; border-radius: 4px; padding: 0.5rem; }
+
+/* Let long settings wrap, so tables fit the page instead of scrolling. */
+.bd-main .bd-content .bd-article-container { max-width: 56rem; }
+.bd-article table.table { width: 100%; }
+.bd-article table.table code, .bd-article table.table code .pre { white-space: normal; overflow-wrap: anywhere; }
+.bd-article table.table td:first-child code .pre { overflow-wrap: normal; }

@@ -2,6 +2,7 @@
 Tests for fieldplacer, using an invented star field. They need no network, server or
 Gaia database. From the top of the repository, run:
 
+    pip install -e ".[image]"
     python -m unittest discover tests
 """
 import contextlib
@@ -32,18 +33,17 @@ from astropy.time import Time
 from astropy.wcs import WCS
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = ROOT / 'src'
-sys.path.insert(0, str(SRC))
+SPIRIT_IMAGE = ROOT / 'tests' / 'data' / 'spirit.fits'
+SUPPLIED_MAP = '1_BadPixelMap_20251217.fits'
 
-import coordinate_utils
-import gaia_queries
-import optimization
-import predict_target_precision
-import visualization
-from comparison_star_selection import calculate_expansion_factor
-from config import load_config
-from paths import get_runs_dir, short_path
-from precision_models import prepare_model
+import fieldplacer
+from fieldplacer import (cli, coordinate_utils, gaia_queries, noise_model, optimization, predict_target_precision,
+                         visualization)
+from fieldplacer.bad_pixel_handling import load_bad_pixel_map
+from fieldplacer.comparison_star_selection import calculate_expansion_factor
+from fieldplacer.config import load_config
+from fieldplacer.paths import DATA_DIR, get_runs_dir, short_path
+from fieldplacer.precision_models import prepare_model
 
 TARGET = 111
 WIDTH, HEIGHT = 1024, 1280  # SPIRIT
@@ -99,7 +99,10 @@ class FieldplacerTestCase(unittest.TestCase):
         fits.writeto(self.clean_bpm, np.zeros((HEIGHT, WIDTH), dtype='i2'))
 
         patches = [
-            mock.patch.dict(os.environ, {'GAIADATABASEPATH': str(self.dir / 'gaia.db'), 'N_CORES': '1'}),
+            mock.patch.dict(os.environ, {'GAIADATABASEPATH': str(self.dir / 'gaia.db'), 'N_CORES': '1',
+                                         'FIELDPLACER_HOME': str(self.dir / 'home')}),
+            # Shared by all tests, as these files take a while to make
+            mock.patch.object(noise_model, 'mphot_cache_dir', lambda: ROOT / '.mphot_cache'),
             mock.patch.object(visualization.SkyView, 'get_images', side_effect=ConnectionError('offline')),
             warnings.catch_warnings(),
         ]
@@ -112,10 +115,8 @@ class FieldplacerTestCase(unittest.TestCase):
         self.addCleanup(logging.disable, logging.NOTSET)
 
     def write_config(self, **changes):
-        config = json.loads((ROOT / 'configs' / 'config.json').read_text())
-        config.update(runs_dir=str(self.runs), use_local_db=True)
-        config['detector']['bad_pixel_map_path'] = str(self.clean_bpm)
-        config['optimization']['grid_spacing_pixels'] = 80
+        config = {'runs_dir': str(self.runs), 'use_local_db': True, 'reference_image': str(SPIRIT_IMAGE),
+                  'detector': {'bad_pixel_map_path': str(self.clean_bpm)}, 'optimization': {'grid_spacing_pixels': 80}}
         config.update(changes)
         path = self.dir / 'config.json'
         path.write_text(json.dumps(config))
@@ -127,10 +128,9 @@ class FieldplacerTestCase(unittest.TestCase):
 
     def run_main(self, *args, **config_changes):
         """Run the command line program, returning what it printed."""
-        argv = ['fieldplacer', '--config', str(self.write_config(**config_changes)), *args]
         output = io.StringIO()
-        with mock.patch.object(sys, 'argv', argv), contextlib.redirect_stdout(output):
-            predict_target_precision.main()
+        with contextlib.redirect_stdout(output):
+            cli.main(['--config', str(self.write_config(**config_changes)), *args])
         return output.getvalue()
 
     def files(self):
@@ -411,8 +411,8 @@ class TestModes(FieldplacerTestCase):
 
     def test_astroquery_imports_after_gaia_queries(self):
         # In a new process, as the failure depends on which module is imported first
-        subprocess.run([sys.executable, '-c', 'import gaia_queries; import astroquery.skyview'],
-                       cwd=SRC, check=True, capture_output=True)
+        subprocess.run([sys.executable, '-c', 'import fieldplacer.gaia_queries; import astroquery.skyview'],
+                       check=True, capture_output=True)
 
 
 class TestOnlineGaia(FieldplacerTestCase):
@@ -487,12 +487,17 @@ class TestSettings(FieldplacerTestCase):
     def test_bad_pixel_map_can_be_given_on_the_command_line(self):
         other = self.dir / 'other.fits'
         other.write_bytes(self.clean_bpm.read_bytes())
-        self.assertIn(f'Using: {other.resolve()}',
+        self.assertIn(f'Using: {other}',
                       self.run_main('--target', str(TARGET), '--optimize', '--bad-pixel-map', str(other)))
-        # Or by the name of one in BPMs/
-        name = '1_BadPixelMap_20251217.fits'
-        self.assertIn(f"Using: {ROOT / 'BPMs' / name}",
-                      self.run_main('--target', str(TARGET), '--optimize', '--bad-pixel-map', name))
+        # Or by the name of a supplied one
+        self.assertIn(f"Using: {DATA_DIR / 'bad_pixel_maps' / SUPPLIED_MAP}",
+                      self.run_main('--target', str(TARGET), '--optimize', '--bad-pixel-map', SUPPLIED_MAP))
+        # The user's own files are used before supplied ones
+        own = self.dir / 'home' / 'bad_pixel_maps' / SUPPLIED_MAP
+        own.parent.mkdir(parents=True)
+        own.write_bytes(self.clean_bpm.read_bytes())
+        self.assertIn(f'Using: {own}',
+                      self.run_main('--target', str(TARGET), '--optimize', '--bad-pixel-map', SUPPLIED_MAP))
 
     def test_missing_bad_pixel_map_is_explained(self):
         error = io.StringIO()
@@ -507,12 +512,32 @@ class TestSettings(FieldplacerTestCase):
         with mock.patch.dict(os.environ, {'FIELDPLACER_RUNS_DIR': str(self.dir / 'elsewhere')}):
             self.assertEqual(get_runs_dir({}), self.dir / 'elsewhere')
             self.assertEqual(get_runs_dir({'runs_dir': str(self.runs)}), self.runs)
-        self.assertEqual(get_runs_dir({}), ROOT / 'runs')
+        self.assertEqual(get_runs_dir({}), Path.cwd() / 'fieldplacer_runs')
 
-    def test_supplied_settings_do_not_depend_on_a_particular_computer(self):
-        config = json.loads((ROOT / 'configs' / 'config.json').read_text())
-        self.assertNotIn('runs_dir', config)
-        self.assertNotIn('use_local_db', config)
+    def test_no_settings_file_is_needed(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            config = load_config()
+        self.assertEqual((config['instrument'], config['precision_model']), ('spirit', 'mphot'))
+        self.assertEqual(Path(config['detector']['bad_pixel_map_path']).name, SUPPLIED_MAP)
+        self.assertEqual(load_bad_pixel_map(config).sum(), 1714)
+
+    def test_settings_file_in_the_users_folder(self):
+        self.write_config(aperture={'radius_pixels': 9})
+        (self.dir / 'home').mkdir()
+        (self.dir / 'config.json').rename(self.dir / 'home' / 'config.json')
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(load_config()['aperture']['radius_pixels'], 9)
+
+
+class TestCommand(unittest.TestCase):
+
+    def test_version_and_help(self):
+        for arguments, expected in ((['--version'], fieldplacer.__version__), (['--help'], 'fieldplacer setup'),
+                                    (['setup', '--help'], 'usage: fieldplacer setup')):
+            with self.subTest(arguments):
+                result = subprocess.run([sys.executable, '-m', 'fieldplacer', *arguments], capture_output=True, text=True)
+                self.assertEqual((result.returncode, result.stderr), (0, ''))
+                self.assertIn(expected, result.stdout)
 
 
 class TestBatch(FieldplacerTestCase):
@@ -543,7 +568,7 @@ class TestBatch(FieldplacerTestCase):
 
     def test_resume_keeps_bad_pixel_map_and_folder(self):
         summary = self.start_batch_on('20260101')
-        self.batch('--resume', '20260101', '--bad-pixel-map', '1_BadPixelMap_20251217.fits')
+        self.batch('--resume', '20260101', '--bad-pixel-map', SUPPLIED_MAP)
         with open(summary) as f:
             rows = list(csv.DictReader(f))
         self.assertEqual([(row['gaia_id'], row['status'], row['bad_pixel_map']) for row in rows],
@@ -551,15 +576,14 @@ class TestBatch(FieldplacerTestCase):
         self.assertEqual(len(list((self.runs / '1000_20260101').iterdir())), 4)
         self.assertFalse((self.runs / f'1000_{self.today}').exists())
 
-    def test_resume_finds_a_map_in_the_repository(self):
+    def test_resume_finds_a_supplied_map(self):
         # Saved without the place where fieldplacer is installed, so that results can be moved and shared
-        name = 'BPMs/1_BadPixelMap_20251217.fits'
-        self.assertEqual(short_path(ROOT / name), name)
-        self.batch('--bad-pixel-map', '1_BadPixelMap_20251217.fits')
+        self.assertEqual(short_path(DATA_DIR / 'bad_pixel_maps' / SUPPLIED_MAP), SUPPLIED_MAP)
+        self.batch('--bad-pixel-map', SUPPLIED_MAP)
         metadata = json.loads((self.runs / f'batch_{self.today}' / 'batch_metadata.json').read_text())
-        self.assertEqual(metadata['bad_pixel_map'], name)
+        self.assertEqual(metadata['bad_pixel_map'], SUPPLIED_MAP)
         self.target_list.write_text(f'a b {TARGET}\na b 1000\n')
-        self.assertIn(f'Using: {ROOT / name}', self.batch('--resume', self.today))
+        self.assertIn(f"Using: {DATA_DIR / 'bad_pixel_maps' / SUPPLIED_MAP}", self.batch('--resume', self.today))
 
     def test_resume_stops_if_bad_pixel_map_is_missing(self):
         summary = self.start_batch_on('20260101')

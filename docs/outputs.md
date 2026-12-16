@@ -1,0 +1,104 @@
+# Results
+
+## Single Target Mode
+Creates directory: `fieldplacer_runs/{gaia_id}_{YYYYMMDD}/`
+
+**1. Optimization Results JSON** (`optimization_{gaia_id}.json`)
+```json
+{
+  "gaia_id": 1234567890,
+  "status": "SUCCESS",
+  "timestamp": "2025-01-20T14:30:45.123456",
+  "optimal_x": 512.0,
+  "optimal_y": 640.0,
+  "detector_center_ra": 123.456789,
+  "detector_center_dec": -45.678901,
+  "target_ra": 123.456000,
+  "target_dec": -45.677000,
+  "target_offset_x": 14.0,
+  "target_offset_y": -20.0,
+  "target_offset_ra_arcsec": -4.81,
+  "target_offset_dec_arcsec": 6.45,
+  "precision": 0.001234,
+  "n_comparison_stars": 5,
+  "combined_mag": 12.34,
+  "target_jmag": 10.5,
+  "target_teff": 3500.0,
+  "distance_to_hazard": 25.3,
+  "reference_image": "",
+  "bad_pixel_map": "1_BadPixelMap_20251217.fits",
+  "processing_time_seconds": 45.2,
+  "error_message": ""
+}
+```
+
+**2. Precision Map FITS** (`precision_map_{gaia_id}_{ref}_{bpm}.fits`)
+- 2D FITS image showing predicted precision at each detector position
+- Grid spacing matches `grid_spacing_pixels` setting
+- NaN values indicate invalid positions (bad pixels, no comparison stars, edge violations)
+
+**3. Precision Map PNG** (`precision_map_{gaia_id}_{ref}_{bpm}.png`)
+- Colormap visualization of precision across detector
+- Red regions: invalid positions
+- Colorbar: valid precision values (lower = better)
+- Black dashed box: edge padding boundary
+- Black X: optimal position
+
+**4. Optimization Visualization PNG** (`optimization_viz_{gaia_id}_{ref}_{bpm}.png`)
+- DSS2 Red sky survey background image
+- Red star + circle: target with aperture
+- Blue stars + circles: comparison stars with apertures and Gaia IDs
+- Green dashed box: detector field of view at optimal position
+- Green X: detector center position
+- RA/Dec axes for absolute positioning
+
+The directory name also has any `--instrument`, `--precision` and `--rotate` options. The JSON file also has the instrument, precision model, catalogue band, target magnitude in that band, the comparison stars' Gaia IDs and any stars that put light in the target's aperture, plus the exposure time and sources of noise for `mphot`. `precision` is `null` for `ranking`.
+
+## Batch Processing Mode
+Creates directory: `fieldplacer_runs/batch_{YYYYMMDD}/`
+
+**1. Batch Metadata JSON** (`batch_metadata.json`)
+
+Records batch configuration for consistency when resuming:
+```json
+{
+  "batch_date": "20250120",
+  "created_timestamp": "2025-01-20T14:30:45.123456",
+  "target_list": "targets.txt",
+  "bad_pixel_map": "1_BadPixelMap_20251217.fits",
+  "reference_image": "",
+  "aperture_radius": 6,
+  "grid_spacing": 3,
+  "edge_padding": 10,
+  "detector_width": 1024,
+  "detector_height": 1280
+}
+```
+
+**2. Batch Summary CSV** (`batch_summary_{YYYYMMDD}.csv`)
+
+Consolidated results for all targets with columns:
+- `gaia_id` - Gaia DR2 source ID
+- `status` - SUCCESS or FAILED
+- `timestamp` - ISO format timestamp
+- `target_ra`, `target_dec` - Target sky coordinates (degrees)
+- `optimal_x`, `optimal_y` - Optimal detector position (pixels)
+- `detector_center_ra`, `detector_center_dec` - Detector center coordinates (degrees)
+- `target_offset_x`, `target_offset_y` - Offset from detector center (pixels)
+- `target_offset_ra_arcsec`, `target_offset_dec_arcsec` - Offset of the target from the detector center, east and north (arcseconds on the sky, not a difference in RA coordinate)
+- `precision` - Predicted photometric precision
+- `n_comparison_stars` - Number of usable comparison stars
+- `combined_mag` - Combined magnitude of comparison stars
+- `target_jmag` - Target J-band magnitude
+- `target_teff` - Target effective temperature (K)
+- `distance_to_hazard` - Distance to nearest bad pixel or edge (pixels)
+- `reference_image` - Reference FITS file, if one was used
+- `bad_pixel_map` - Bad pixel map file used
+- `processing_time_seconds` - Processing time per target
+- `error_message` - Error description (if failed)
+- `instrument`, `precision_model`, `band`, `target_mag`, `exposure_time_s`, `bin_minutes`, `rotate_deg` - Settings used, and the exposure time that mphot chose
+- `blended_light` - Light from other stars in the target's aperture, as a fraction of the target's (empty if it could not be checked)
+
+**3. Individual Target Directories** (`{gaia_id}_{YYYYMMDD}/`)
+
+Same outputs as single target mode for each successfully processed target.
