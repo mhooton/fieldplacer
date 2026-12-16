@@ -12,7 +12,9 @@ Differential photometry is only as good as the comparison stars that fit on the 
 beside the target. fieldplacer tests positions across the detector, avoids bad pixels, and
 predicts the precision you would get at each. It then tells you where to point.
 
-![A sky survey image of the field, with the target, its comparison stars and the best position of the detector drawn on it](images/example.jpg)
+![Left: the stars around TRAPPIST-1, with two outlines of the detector. With the target in the centre, it misses a bright star that the best position takes in. Right: a map of the predicted noise for each position of the target, which is 0.59 parts per thousand in the centre and 0.41 in the best position.](images/front.png)
+
+*TRAPPIST-1 with the SPIRIT camera. Moving the target away from the centre takes in a bright comparison star, and cuts the predicted noise by about 30%.*
 
 ::::{grid} 1 1 2 2
 :gutter: 3

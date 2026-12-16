@@ -21,7 +21,8 @@ html_context = {
     "default_mode": "auto",         # follow the reader's own light or dark setting
 }
 html_theme_options = {
-    "logo": {"text": "fieldplacer"},
+    "logo": {"text": "fieldplacer", "image_light": "_static/logo.svg",
+             "image_dark": "_static/logo.svg", "alt_text": "fieldplacer"},
     "github_url": "https://github.com/mhooton/fieldplacer",
     "use_edit_page_button": True,
     "navbar_center": [],            # the sidebar lists the pages instead
@@ -34,6 +35,7 @@ html_theme_options = {
 html_sidebars = {"**": ["pages.html"]}
 templates_path = ["_templates"]
 html_static_path = ["_static"]
+html_favicon = "_static/logo_small.svg"
 html_css_files = ["custom.css"]
 html_show_sourcelink = False
 html_baseurl = os.environ.get("READTHEDOCS_CANONICAL_URL", "")

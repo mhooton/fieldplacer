@@ -1,10 +1,18 @@
+<img src="https://raw.githubusercontent.com/mhooton/fieldplacer/main/docs/images/logo.png" align="right" width="170" alt="The fieldplacer logo: a detector moved from a dashed outline to take in three comparison stars beside the target">
+
 # fieldplacer
 
-![Goibniu, the smith god of Irish myth, at his anvil](https://raw.githubusercontent.com/mhooton/fieldplacer/main/goibniu.png)
+[![PyPI](https://img.shields.io/pypi/v/fieldplacer)](https://pypi.org/project/fieldplacer/)
+[![Tests](https://github.com/mhooton/fieldplacer/actions/workflows/tests.yml/badge.svg)](https://github.com/mhooton/fieldplacer/actions/workflows/tests.yml)
+[![Documentation](https://readthedocs.org/projects/fieldplacer/badge/?version=latest)](https://fieldplacer.readthedocs.io)
 
-Fieldplacer finds the best place on your detector for a target and its comparison stars, for precise differential photometry.
+Fieldplacer finds the best place on your detector for a target and its comparison stars, for precise differential photometry. It works with any imaging instrument.
 
-It was called goibniu until December 2026, after the smith god in the picture.
+Until December 2026 it was called goibniu.
+
+![Left: the stars around TRAPPIST-1, with two outlines of the detector. With the target in the centre, it misses a bright star that the best position takes in. Right: a map of the predicted noise for each position of the target, which is 0.59 parts per thousand in the centre and 0.41 in the best position.](https://raw.githubusercontent.com/mhooton/fieldplacer/main/docs/images/front.png)
+
+*TRAPPIST-1 with the SPIRIT camera. Moving the target away from the centre takes in a bright comparison star, and cuts the predicted noise by about 30%.*
 
 ## Quick Start
 
@@ -28,8 +36,6 @@ fieldplacer --instrument mycamera --target 2635476908753563008 --optimize --save
 ```
 
 This prints where to point the telescope, and puts the results in `fieldplacer_runs/` in the current folder. The [examples](https://github.com/mhooton/fieldplacer/tree/main/examples) have the results for this target with SPIRIT, the camera that fieldplacer was written for. SPIRIT is used if you do not give `--instrument`.
-
-![A sky survey image of the field, with the target, its comparison stars and the best position of the detector drawn on it](https://raw.githubusercontent.com/mhooton/fieldplacer/main/docs/images/example.jpg)
 
 ## What It Does
 
