@@ -62,6 +62,7 @@ Until December 2026 it was called goibniu. If you used it then, see
 :caption: Start here
 
 quick_start
+names
 groups
 instruments
 precision

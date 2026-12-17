@@ -1518,7 +1518,7 @@ class TestInstrumentBatch(InstrumentTestCase):
     def setUp(self):
         super().setUp()
         self.target_list = self.dir / 'targets.txt'
-        self.target_list.write_text(f'a b {TARGET}\na b 999999\n')
+        self.target_list.write_text(f'a b {TARGET:012}\na b 000999999\n')
 
     def batch(self, profile, *args):
         return self.run_main('--instrument', self.save_profile(profile), '--batch', str(self.target_list), '--optimize',
@@ -1537,7 +1537,7 @@ class TestInstrumentBatch(InstrumentTestCase):
         self.assertEqual((good['blended_light'], failed['blended_light']), ('0', ''))
         self.assertEqual((failed['status'], failed['instrument']), ('FAILED', 'test'))
 
-        self.target_list.write_text(f'a b {TARGET}\na b 1000\n')
+        self.target_list.write_text(f'a b {TARGET:012}\na b 000001000\n')
         self.batch(make_profile(), '--resume', self.today)
         self.assertEqual([(row['gaia_id'], row['status']) for row in self.rows()],
                          [(str(TARGET), 'SUCCESS'), ('999999', 'FAILED'), ('1000', 'SUCCESS')])

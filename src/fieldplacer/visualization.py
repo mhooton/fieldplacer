@@ -19,7 +19,7 @@ from .comparison_star_selection import calculate_expansion_factor, magnitude_lim
 from .coordinate_utils import pixel_to_sky, sky_to_pixel, create_wcs, sky_to_offset, offset_to_sky
 from .gaia_queries import get_field_jmag
 from .precision_models import describe_score
-from .utils import create_run_directory, output_suffix
+from .utils import create_run_directory, describe_target, file_name, output_suffix, target_name
 
 # In fields with more comparison stars than this, only those used at the optimal position are labelled
 MAX_LABELLED_STARS = 100
@@ -67,8 +67,8 @@ def create_optimization_visualization(gaia_id, config, opt_result, output_path=N
 
     # Auto-generate output filename if not provided
     if output_path is None:
-        run_dir = create_run_directory(gaia_id, output_dir=output_dir, config=config)
-        output_path = run_dir / f'optimization_viz_{gaia_id}_{output_suffix(config)}.png'
+        run_dir = create_run_directory(file_name(gaia_id, config), output_dir=output_dir, config=config)
+        output_path = run_dir / f'optimization_viz_{file_name(gaia_id, config)}_{output_suffix(config)}.png'
 
     # Query expanded field for comparison stars
     expansion = calculate_expansion_factor(config)
@@ -226,7 +226,7 @@ def create_optimization_visualization(gaia_id, config, opt_result, output_path=N
             alpha=0.95, label='Target star', transform=ax.get_transform('world'))
 
     # Add target label with full Gaia ID
-    target_label = f"Target\n{gaia_id}"
+    target_label = f"Target\n{target_name(gaia_id, config) or gaia_id}"
     ax.annotate(target_label, xy=(target_ra, target_dec), xycoords=ax.get_transform('world'),
                 xytext=(15, 0), textcoords='offset points',  # 15 points to the right
                 fontsize=8, color='red', weight='bold',
@@ -278,7 +278,7 @@ def create_optimization_visualization(gaia_id, config, opt_result, output_path=N
     ax.coords[0].set_axislabel('RA (deg)', fontsize=12)
     ax.coords[1].set_axislabel('Dec (deg)', fontsize=12)
 
-    ax.set_title(f'Optimal Detector Positioning - Gaia DR2 {gaia_id}\n'
+    ax.set_title(f'Optimal Detector Positioning - {describe_target(gaia_id, config)}\n'
                  f'{describe_score(opt_result)} | '
                  f'Comparison stars: {opt_result["n_comparison_stars"]}',
                  fontsize=14, weight='bold')
@@ -471,7 +471,7 @@ def save_precision_map_png(precision_map, config, gaia_id, optimal_x_det, optima
     # Axis labels (detector coordinates)
     ax.set_xlabel('Detector X Position (pixels)', fontsize=12)
     ax.set_ylabel('Detector Y Position (pixels)', fontsize=12)
-    ax.set_title(f'Precision Map - Gaia DR2 {gaia_id}\n'
+    ax.set_title(f'Precision Map - {describe_target(gaia_id, config)}\n'
                 f'Grid spacing: {grid_spacing} px | Best {score_name}: {best_precision:.6f}',
                 fontsize=14, weight='bold')
 
@@ -498,8 +498,8 @@ def save_precision_map_png(precision_map, config, gaia_id, optimal_x_det, optima
     ax.grid(True, alpha=0.3, linestyle=':', linewidth=0.5, color='white')
 
     # Generate output filename
-    run_dir = create_run_directory(gaia_id, output_dir=output_dir, config=config)
-    png_output_path = run_dir / f'precision_map_{gaia_id}_{output_suffix(config)}.png'
+    run_dir = create_run_directory(file_name(gaia_id, config), output_dir=output_dir, config=config)
+    png_output_path = run_dir / f'precision_map_{file_name(gaia_id, config)}_{output_suffix(config)}.png'
 
     try:
         plt.tight_layout()
@@ -520,6 +520,11 @@ TARGET_STYLES = {
     'too bright': ('#c22f30', 'D'),
     'off the detector': ('#6b6a66', 'X'),
 }
+
+
+def target_label(star):
+    """Get what to call a target in the results of a group: the name that the user gave, or else its Gaia ID."""
+    return star.get('name') or str(star['gaia_id'])
 
 
 def create_group_visualization(result, config, bad_pixel_map, output_path):
@@ -557,7 +562,8 @@ def create_group_visualization(result, config, bad_pixel_map, output_path):
     tall, wide = 8 / max(shape, 1) + 1, 8 * min(shape, 1) + 1
     if dither:
         fig, (ax, closer) = plt.subplots(1, 2, figsize=(wide + 4.5, tall), width_ratios=(wide, 4.5))
-        _show_dither(closer, dither, config, bad_pixel_map)
+        followed = next(star for star in result['targets'] if star['gaia_id'] == dither['target_followed'])
+        _show_dither(closer, dither, target_label(followed), config, bad_pixel_map)
     else:
         fig, ax = plt.subplots(figsize=(wide, tall))
     ax.add_patch(Rectangle((0, 0), width, height, facecolor='#f6f5f2', edgecolor=ink, linewidth=1.5))
@@ -599,13 +605,13 @@ def create_group_visualization(result, config, bad_pixel_map, output_path):
     below = -0.65 / (ax.get_position().height * fig.get_figheight())  # inches, to clear the axis label
     ax.legend(handles=handles, loc='upper center', bbox_to_anchor=(0.5, below), ncols=2 if dither else 3,
               frameon=False, fontsize=9)
-    _label_targets(ax, shown, ink)
+    _label_targets(ax, shown, {star['gaia_id']: target_label(star) for star in result['targets']}, ink)
     fig.savefig(output_path, dpi=150, facecolor='white', bbox_inches='tight')
     plt.close(fig)
 
 
-def _label_targets(ax, places, colour):
-    """Label each target with its ID, beside all of its positions, where it covers the fewest others."""
+def _label_targets(ax, places, names, colour):
+    """Label each target with its name, beside all of its positions, where it covers the fewest others."""
     ax.figure.canvas.draw()  # so that the sizes of labels are known
     half = 5 * ax.figure.dpi / 72  # about the size of a marker, in the units of the picture
     if not places:
@@ -618,7 +624,7 @@ def _label_targets(ax, places, colour):
         choices = []
         for height, up, va in ((max(y), 5, 'bottom'), (min(y), -5, 'top')):
             for side, across, ha in ((min(x), beside, 'left'), (max(x), -beside, 'right')):
-                label = ax.annotate(str(gaia_id), (side, height), (across, up), textcoords='offset points', ha=ha,
+                label = ax.annotate(names[gaia_id], (side, height), (across, up), textcoords='offset points', ha=ha,
                                     va=va, fontsize=7, color=colour, zorder=5, annotation_clip=False,
                                     path_effects=[patheffects.withStroke(linewidth=2.5, foreground='white')])
                 box = label.get_window_extent().extents
@@ -632,7 +638,7 @@ def _label_targets(ax, places, colour):
                 label.remove()
 
 
-def _show_dither(ax, dither, config, bad_pixel_map):
+def _show_dither(ax, dither, name, config, bad_pixel_map):
     """Draw the aperture of one target at each position of a dither, numbered in order, with any bad pixels."""
     ink, muted, radius = '#1f1f1e', '#6b6a66', config['aperture']['radius_pixels']
     places = [next(target for target in position['targets'] if target['gaia_id'] == dither['target_followed'])
@@ -654,4 +660,4 @@ def _show_dither(ax, dither, config, bad_pixel_map):
            xlabel='Detector X (pixels)')
     ax.spines[:].set_color(muted)
     ax.tick_params(colors=muted)
-    ax.set_title(f"Apertures of {dither['target_followed']}", loc='left', fontsize=11, color=ink)
+    ax.set_title(f"Apertures of {name}", loc='left', fontsize=11, color=ink)

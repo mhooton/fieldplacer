@@ -1,4 +1,5 @@
 import os
+import re
 from datetime import datetime
 from .paths import get_runs_dir
 
@@ -35,6 +36,27 @@ def labelled(name, config=None):
     return f"{name}_{label}" if label else name
 
 
+def target_name(gaia_id, config=None):
+    """Get the name that the user gave for a target, or None if they gave its Gaia ID."""
+    return (config or {}).get('target_names', {}).get(int(gaia_id))
+
+
+def describe_target(gaia_id, config=None):
+    """Get what to call a target in messages and the titles of pictures."""
+    name = target_name(gaia_id, config)
+    return f"{name} (Gaia DR2 {gaia_id})" if name else f"Gaia DR2 {gaia_id}"
+
+
+def safe_name(name):
+    """Get a name with only characters that can be in a file name."""
+    return re.sub(r'[^\w.+-]+', '_', str(name)).strip('_.') or 'target'
+
+
+def file_name(gaia_id, config=None):
+    """Get what to call a target in the names of files and folders: its name, or else its Gaia ID."""
+    return safe_name(target_name(gaia_id, config) or gaia_id)
+
+
 def output_suffix(config):
     """Get the part of an output file name that says which instrument and bad pixel map were used."""
     def stem(path):
@@ -44,12 +66,12 @@ def output_suffix(config):
     return f"{instrument}_{stem(config['detector'].get('bad_pixel_map_path') or 'nobadpixelmap')}"
 
 
-def create_run_directory(gaia_id, output_dir=None, config=None):
+def create_run_directory(name, output_dir=None, config=None):
     """
     Create output directory for this run.
 
     Args:
-        gaia_id: Gaia DR2 source_id
+        name: Start of the folder's name, such as from file_name
         output_dir: Optional pre-created output directory path
         config: Configuration dictionary, which may set runs_dir
 
@@ -62,7 +84,7 @@ def create_run_directory(gaia_id, output_dir=None, config=None):
         return output_dir
 
     date_str = datetime.now().strftime("%Y%m%d")
-    run_dir = get_runs_dir(config) / labelled(f"{gaia_id}_{date_str}", config)
+    run_dir = get_runs_dir(config) / labelled(f"{name}_{date_str}", config)
 
     # Create directory (overwrite if exists)
     run_dir.mkdir(parents=True, exist_ok=True)

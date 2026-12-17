@@ -475,7 +475,7 @@ class TestGroups(GroupTestCase):
                                    (['--group', '1', '--exposure', '-3'], 'number of seconds'),
                                    (['--group', '1', '--snr', '0'], 'greater than 0'),
                                    (['--target', '1', '--absolute'], '--absolute needs --group'),
-                                   (['--group', '1', 'stars.txt'], 'IDs or one file'),
+                                   (['--group', '1', 'stars.txt'], 'or one file'),
                                    (['--group', 'stars.txt'], 'Target list not found'),
                                    (['--group', '5'], 'not found in local')):
             error = io.StringIO()
@@ -609,15 +609,14 @@ class TestTargetLists(FieldplacerTestCase):
     def test_formats(self):
         self.assertEqual(group.read_group(['12', '34']), ('12', {12: 1, 34: 1}))
         self.assertEqual(self.read('12\n# no\n\n34 2.5\n'), ('list', {12: 1, 34: 2.5}))
-        self.assertEqual(self.read('a b 12 0.1 -2\nc d 34 0.2 -3\n')[1], {12: 1, 34: 1})  # as for --batch
         self.assertEqual(self.read('| OBJECT | GAIA_ID | WEIGHT |\n|---|---|---|\n| x | 12 | 2 |\n| y | 34 | |\n')[1],
                          {12: 2, 34: 1})
         self.assertEqual(self.read('| GAIA_ID | OBJECT |\n| 12 | x |\n')[1], {12: 1})
 
     def test_mistakes(self):
         for text, message in (('12\n12\n', 'twice'), ('12 -1\n', 'found: 12 -1'), ('12 nan\n', 'found: 12'),
-                              ('TRAPPIST-1\n', 'found: TRAPPIST-1'), ('# nothing\n', 'No targets'),
-                              ('| NAME |\n| x |\n', 'no GAIA_ID'), ('| A | GAIA_ID |\n| x | |\n', r'\(no ID\)')):
+                              ('# nothing\n', 'No targets'), ('| A | B |\n| x | 12 |\n', 'no column called GAIA_ID'),
+                              ('| A | GAIA_ID |\n| x | |\n', 'No targets'), ('x, 1, 2\n', 'has 3 columns')):
             with self.subTest(text), self.assertRaisesRegex(ValueError, message):
                 self.read(text)
 

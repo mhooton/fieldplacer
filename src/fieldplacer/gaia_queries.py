@@ -6,6 +6,7 @@ import numpy as np
 import requests.exceptions
 from astropy.table import Table
 from .coordinate_utils import get_current_julian_year, propagate_position, propagate_to_now, sky_to_offset
+from .utils import target_name
 import logging
 
 DEFAULT_TEFF_FALLBACK = 3000.0
@@ -75,7 +76,7 @@ def _teff_or_fallback(teff, gaia_id, config):
 
     teff_fallback = float((config or {}).get('teff_fallback', DEFAULT_TEFF_FALLBACK))
     logging.warning(
-        f"Target {gaia_id}: no Teff available. "
+        f"Target {target_name(gaia_id, config) or gaia_id}: no Teff available. "
         f"Using fallback Teff={teff_fallback:.0f}K. "
         f"Precision prediction will be approximate."
     )
@@ -263,26 +264,26 @@ def _build_target(gaia_id, config, ra, dec, pmra, pmdec, ref_epoch, teff, g_mag,
     Raises:
         ValueError: If the magnitude cannot be determined
     """
-    band = _band(config)
+    band, label = _band(config), target_name(gaia_id, config) or gaia_id
     teff, g_mag, j_m, mag = (_float_or_none(value) for value in (teff, g_mag, j_m, mag))
     j_estimated = False
 
     if band != 'J':
         if mag is None:
-            raise ValueError(f"Target star {gaia_id} has no {band} magnitude in Gaia.")
+            raise ValueError(f"Target star {label} has no {band} magnitude in Gaia.")
     elif j_m is not None:
-        logging.info(f"Target {gaia_id}: using 2MASS J={j_m:.3f}")
+        logging.info(f"Target {label}: using 2MASS J={j_m:.3f}")
     else:
         for value, name in ((teff, 'Teff'), (g_mag, 'G magnitude')):
             if value is None:
                 raise ValueError(
-                    f"Target star {gaia_id} has no 2MASS J magnitude and no {name} in Gaia. "
+                    f"Target star {label} has no 2MASS J magnitude and no {name} in Gaia. "
                     f"Cannot determine J magnitude."
                 )
         j_m = estimate_j_from_g_teff(g_mag, teff)
         j_estimated = True
         logging.warning(
-            f"Target {gaia_id}: no 2MASS match found. "
+            f"Target {label}: no 2MASS match found. "
             f"Estimated J={j_m:.3f} from G={g_mag:.3f}, Teff={teff:.0f}K. "
             f"Precision prediction will be approximate."
         )

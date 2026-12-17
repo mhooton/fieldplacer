@@ -16,7 +16,7 @@ from .coordinate_utils import (UnreachablePositionError, create_wcs, pixel_offse
 from .gaia_queries import get_field_jmag, get_target_properties
 from .precision_models import prepare_model
 from .paths import short_path
-from .utils import to_float, create_run_directory, output_suffix
+from .utils import create_run_directory, file_name, output_suffix, target_name, to_float
 
 # Number of grid positions each worker tests at a time
 POSITIONS_PER_BATCH = 500
@@ -334,8 +334,8 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
         logger.info(f"Precision map contains {n_filled} valid positions")
 
         # Generate output filename
-        run_dir = create_run_directory(gaia_id, output_dir=output_dir, config=config)
-        map_output_path = run_dir / f'precision_map_{gaia_id}_{output_suffix(config)}.fits'
+        run_dir = create_run_directory(file_name(gaia_id, config), output_dir=output_dir, config=config)
+        map_output_path = run_dir / f'precision_map_{file_name(gaia_id, config)}_{output_suffix(config)}.fits'
 
         logger.info(f"Saving precision map FITS to: {map_output_path}")
 
@@ -343,6 +343,9 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
         hdu = fits.PrimaryHDU(precision_map)
         hdu.header['BUNIT'] = model.score_unit
         hdu.header['GAIA_ID'] = str(gaia_id)
+        if target_name(gaia_id, config):
+            # Only ASCII is allowed here
+            hdu.header['OBJECT'] = target_name(gaia_id, config).encode('ascii', 'replace').decode()
         hdu.header['TARG_RA'] = (target_ra, 'Target RA (deg)')
         hdu.header['TARG_DEC'] = (target_dec, 'Target Dec (deg)')
         if target['j_m'] is not None:

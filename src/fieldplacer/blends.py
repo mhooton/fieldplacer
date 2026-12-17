@@ -9,6 +9,7 @@ import numpy as np
 
 from .coordinate_utils import get_current_julian_year, propagate_to_now, sky_to_offset
 from .gaia_queries import get_nearby_stars
+from .utils import target_name
 
 logger = logging.getLogger(__name__)
 
@@ -90,22 +91,23 @@ def find_blended_stars_of_group(gaia_ids, targets, config):
     except Exception as error:  # the Gaia archive can fail in many ways, and this is only for information
         logger.warning(f"Stars close to the target could not be checked: {error}")
         return [None] * len(targets)
-    return [_find_blended(gaia_id, target, stars, *position, radius, fwhm)
+    return [_find_blended(target_name(gaia_id, config) or gaia_id, target, stars, *position, radius, fwhm)
             for gaia_id, target, stars, position in zip(gaia_ids, targets, nearby, positions)]
 
 
-def _find_blended(gaia_id, target, stars, ra, dec, radius, fwhm):
+def _find_blended(name, target, stars, ra, dec, radius, fwhm):
     """
     Find which stars in a table matter to a target, and warn about them.
 
     Args:
-        gaia_id, target: As for find_blended_stars
+        name: What to call the target in warnings
+        target: As for find_blended_stars
         stars: Table from gaia_queries.get_nearby_stars
         ra, dec: Current position of the target (degrees)
         radius, fwhm: Of the aperture and stars (arcsec)
     """
     if target['g_mag'] is None:
-        logger.warning(f"Stars close to target {gaia_id} were not checked, as it has no Gaia G magnitude")
+        logger.warning(f"Stars close to target {name} were not checked, as it has no Gaia G magnitude")
         return None
     centred = light_in_aperture(0, radius, fwhm)
     blended = []
@@ -120,7 +122,7 @@ def _find_blended(gaia_id, target, stars, ra, dec, radius, fwhm):
 
     for star in blended:
         place = 'inside' if star['distance_arcsec'] <= radius else 'just outside'
-        logger.warning(f"WARNING: another star is {place} the aperture of target {gaia_id}. Gaia {star['gaia_id']} is "
+        logger.warning(f"WARNING: another star is {place} the aperture of target {name}. Gaia {star['gaia_id']} is "
                        f"{star['distance_arcsec']:.1f} arcsec away, and adds about {star['light_fraction']:.0%} "
                        f"to the target's light")
     return blended
