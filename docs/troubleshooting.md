@@ -23,6 +23,10 @@
 
 - `--group` finds one pointing, so the targets must be close together. Split them into smaller groups, or use `--batch` to observe each separately
 
+## "A dither of ... positions ... does not fit on the detector"
+
+- Use fewer positions, or a smaller `--dither-step`
+
 ## "There are bad pixels in the target's aperture at the detector centre"
 
 - This is a warning from a centered prediction. Use `--optimize` to find a better position
