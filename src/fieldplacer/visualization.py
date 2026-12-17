@@ -56,7 +56,7 @@ def create_optimization_visualization(gaia_id, config, opt_result, output_path=N
     stars, and optimal detector position.
 
     Args:
-        gaia_id: Gaia DR2 source_id of target star
+        gaia_id: Gaia source_id of target star
         config: Configuration dictionary
         opt_result: Dictionary returned from optimize_target_position()
         output_path: Path to output PNG file (if None, auto-generate)
@@ -84,7 +84,7 @@ def create_optimization_visualization(gaia_id, config, opt_result, output_path=N
     optimal_y = opt_result['optimal_y']
 
     # Filter comparison stars by magnitude
-    comp_stars = stars_in_magnitude_range(field_stars, gaia_id, target_mag, config)
+    comp_stars = stars_in_magnitude_range(field_stars, target_mag, config)
 
     # Calculate field size for sky survey query
     all_ra = field_stars['ra']
@@ -382,7 +382,7 @@ def save_precision_map_png(precision_map, config, gaia_id, optimal_x_det, optima
     Args:
         precision_map: 2D array of precision values (coarse grid)
         config: Configuration dictionary
-        gaia_id: Gaia DR2 source_id
+        gaia_id: Gaia source_id
         optimal_x_det: Optimal X position (detector coordinates)
         optimal_y_det: Optimal Y position (detector coordinates)
         best_precision: Best precision value

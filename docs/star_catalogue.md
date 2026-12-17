@@ -8,10 +8,34 @@ With a local database, fieldplacer needs no network to choose positions, unless 
 
 | Column | Meaning |
 |---|---|
-| `source_id`, `dr2_source_id` | Gaia DR3 and DR2 IDs. Targets are looked up by their DR2 ID |
-| `ra`, `dec`, `pmra`, `pmdec` | Position at epoch 2016.0 (degrees) and proper motion (mas/year) |
+| `source_id` | Gaia ID |
+| `ra`, `dec`, `pmra`, `pmdec` | Position (degrees) and proper motion (mas/year) |
 | `phot_g_mean_mag`, `g_rp`, `bp_rp` | Gaia G magnitude, and G−RP and BP−RP colours |
 | `teff_gspphot` | Temperature (K) |
 | `j_m` | 2MASS J magnitude |
 
-Targets are found by their Gaia DR2 ID, which fieldplacer looks up if you give a [name](names.md). Some stars have a different ID in DR3 or DR4.
+The rest depends on the release of Gaia that it is from:
+
+- **Gaia DR4** needs two more tables. `catalogue_info` has the columns `gaia_release` (`DR4`) and `ref_epoch`, the epoch of the positions. `older_ids` lists the stars whose ID changed, with the columns `release` (2 or 3), `old_id` and `source_id`.
+- **Gaia DR3** needs a column `dr2_source_id`, for the stars' DR2 IDs. A database with no `catalogue_info` is taken to be from DR3, with positions for 2016.0.
+
+Add an index to each table for `ra`, and for each column of IDs. Without them, finding a target can take a minute rather than a few milliseconds.
+
+## Gaia IDs
+
+About 1 star in 25 changed its ID between Gaia DR3 and DR4, and some old IDs now belong to a different star. So fieldplacer needs to know which release an ID is from. A number alone is a **DR2** ID. For the others, write the release first:
+
+```bash
+fieldplacer --target 2635476908753563008 --optimize
+fieldplacer --target Gaia DR3 4393265392168829056 --optimize
+```
+
+This works on the command line, in lists of targets and in [your own names](names.md#your-own-names). Which IDs you can use depends on the catalogue:
+
+| Catalogue | IDs |
+|---|---|
+| Gaia DR4 database | DR2, DR3 and DR4 |
+| Gaia DR3 database | DR2 and DR3 |
+| Online archive | DR2, and DR3 for stars that are also in DR2 |
+
+[Results](outputs.md) give your ID for the target and its release. The IDs of other stars are from the catalogue that was used, which the results name.

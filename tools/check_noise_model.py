@@ -25,7 +25,7 @@ from astropy.io import fits
 
 from fieldplacer.config import load_config
 from fieldplacer.coordinate_utils import sky_to_offset
-from fieldplacer.gaia_queries import get_bright_stars, use_local_database
+from fieldplacer.gaia_queries import get_bright_stars, newest_ids, use_local_database
 from fieldplacer.noise_model import MphotNoise, ensemble_noise
 
 APERTURE = 'FLUX_5'  # twice the core radius, which loses little light
@@ -51,11 +51,12 @@ def catalogue_magnitudes(catalogue, band):
     values = {str(star): (float(np.ma.filled(mag, np.nan)), float(np.ma.filled(teff, np.nan)))
               for star, mag, teff in zip(stars['source_id'], stars['mag'], stars['teff_val'])}
     mags, teffs = np.full(len(catalogue), np.nan), np.full(len(catalogue), np.nan)
-    for column in ('GAIA_DR2_ID', 'GAIA_DR3_ID'):  # the online archive gives DR2 IDs, and the local database DR3
+    for release, column in ((2, 'GAIA_DR2_ID'), (3, 'GAIA_DR3_ID')):
         if column in catalogue.names:
-            for k, star in enumerate(catalogue[column]):
-                if str(star).strip() in values:
-                    mags[k], teffs[k] = values[str(star).strip()]
+            given = [(k, str(star).strip()) for k, star in enumerate(catalogue[column]) if str(star).strip().isdigit()]
+            for (k, _), star in zip(given, newest_ids([star for _, star in given], release, use_local_database())):
+                if str(star) in values:
+                    mags[k], teffs[k] = values[str(star)]
     return mags, teffs
 
 

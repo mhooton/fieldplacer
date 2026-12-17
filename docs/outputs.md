@@ -3,13 +3,14 @@
 ## Single Target Mode
 Creates directory: `fieldplacer_runs/{target}_{YYYYMMDD}/`
 
-In the names of files and folders, `{target}` is the name that you gave, with `_` in place of spaces. If you gave a Gaia DR2 ID, it is that.
+In the names of files and folders, `{target}` is the name that you gave, with `_` in place of spaces. If you gave a Gaia ID, it is that number.
 
 **1. Optimization Results JSON** (`optimization_{target}.json`)
 ```json
 {
   "name": "TRAPPIST-1",
   "gaia_id": 2635476908753563008,
+  "gaia_release": 2,
   "status": "SUCCESS",
   "timestamp": "2025-01-20T14:30:45.123456",
   "optimal_x": 512.0,
@@ -55,7 +56,7 @@ In the names of files and folders, `{target}` is the name that you gave, with `_
 - Green X: detector center position
 - RA/Dec axes for absolute positioning
 
-The directory name also has any `--instrument`, `--precision` and `--rotate` options. The JSON file also has the instrument, precision model, catalogue band, target magnitude in that band, the comparison stars' Gaia IDs and any stars that put light in the target's aperture, plus the exposure time and sources of noise for `mphot`. `precision` is `null` for `ranking`, and `name` is `null` if you gave a Gaia ID.
+The directory name also has any `--instrument`, `--precision` and `--rotate` options. The JSON file also has the instrument, precision model, catalogue band, target magnitude in that band, the catalogue that was used (such as `Gaia DR4`), the comparison stars' IDs in it and any stars that put light in the target's aperture, plus the exposure time and sources of noise for `mphot`. `precision` is `null` for `ranking`, and `name` is `null` if you gave a Gaia ID.
 
 ## Several Targets in One Field
 Creates directory: `fieldplacer_runs/group_{name}_{YYYYMMDD}/`, where the name is that of the target list, or the first target. `_absolute` is added for absolute photometry, and `_dither5` for a dither of 5 positions.
@@ -67,7 +68,7 @@ Creates directory: `fieldplacer_runs/group_{name}_{YYYYMMDD}/`, where the name i
 - `exposure_choices` - The SNR of each target at every exposure time that was considered
 - `distance_to_hazard` - From the closest target to a bad pixel or edge (pixels)
 - `targets` - For each target:
-  - `name`, `gaia_id` - `name` is `null` if you gave a Gaia ID
+  - `name`, `gaia_id`, `gaia_release` - `name` is `null` if you gave a Gaia ID
   - `status` - `clean`, `bad pixels`, `SNR too low`, `too bright` or `off the detector`
   - `x`, `y` - Position on the detector (pixels)
   - `snr` - Signal-to-noise ratio of the target alone, in `bin_minutes`, or `null` if it is too bright
@@ -111,7 +112,7 @@ Records batch configuration for consistency when resuming:
 **2. Batch Summary CSV** (`batch_summary_{YYYYMMDD}.csv`)
 
 Consolidated results for all targets with columns:
-- `gaia_id` - Gaia DR2 source ID (empty if the target's name was not found)
+- `gaia_id` - Gaia ID (empty if the target's name was not found)
 - `status` - SUCCESS or FAILED
 - `timestamp` - ISO format timestamp
 - `target_ra`, `target_dec` - Target sky coordinates (degrees)
@@ -132,6 +133,7 @@ Consolidated results for all targets with columns:
 - `instrument`, `precision_model`, `band`, `target_mag`, `exposure_time_s`, `bin_minutes`, `rotate_deg` - Settings used, and the exposure time that mphot chose
 - `blended_light` - Light from other stars in the target's aperture, as a fraction of the target's (empty if it could not be checked)
 - `name` - Name that you gave, if it was not a Gaia ID
+- `gaia_release` - Number of the [Gaia release](star_catalogue.md#gaia-ids) that `gaia_id` is from
 
 **3. Individual Target Directories** (`{target}_{YYYYMMDD}/`)
 

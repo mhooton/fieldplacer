@@ -656,16 +656,6 @@ class TestGaiaBands(InstrumentTestCase):
         self.assertNotIn(TARGET, gaia_queries.get_field_jmag(TARGET, config)['source_id'])
         self.assertNotIn(5, gaia_queries.get_field_jmag(TARGET, {**config, 'band': 'J'})['source_id'])
 
-    def test_spirit_still_leaves_out_stars_without_dr2_counterparts(self):
-        config = self.load_config()
-        everything = set(gaia_queries.get_field_jmag(TARGET, config, 2)['source_id'])
-        conn = sqlite3.connect(self.dir / 'gaia.db')
-        conn.execute("UPDATE '-61_-60' SET dr2_source_id = NULL WHERE source_id >= 1060")
-        conn.commit()
-        conn.close()
-        self.assertEqual(set(gaia_queries.get_field_jmag(TARGET, config, 2)['source_id']),
-                         {star for star in everything if star < 1060})
-
     def test_database_without_colours(self):
         conn = sqlite3.connect(self.dir / 'gaia.db')
         for (table,) in conn.execute("SELECT name FROM sqlite_master").fetchall():

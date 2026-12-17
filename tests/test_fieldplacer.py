@@ -58,7 +58,7 @@ def make_database(path, ra, dec, pmra=0.0, pmdec=0.0, teff=3000.0, n_stars=120):
     rng = np.random.default_rng(1)
     conn = sqlite3.connect(path)
     for floor in range(max(int(np.floor(dec)) - 1, -90), min(int(np.floor(dec)) + 2, 90)):
-        conn.execute(f"CREATE TABLE '{floor}_{floor + 1}' (source_id, dr2_source_id, ra, dec, pmra, "
+        conn.execute(f"CREATE TABLE '{floor}_{floor + 1}' (source_id INTEGER, dr2_source_id TEXT, ra, dec, pmra, "
                      f"pmdec, phot_g_mean_mag, teff_gspphot, j_m)")
 
     def insert(star_id, star_ra, star_dec, *rest):

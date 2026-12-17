@@ -3,7 +3,7 @@
 ## Single Target Mode
 
 ```bash
-# Basic optimization, by name or Gaia DR2 ID
+# Basic optimization, by name or Gaia ID
 fieldplacer --target TRAPPIST-1 --optimize
 fieldplacer --target 2635476908753563008 --optimize
 
@@ -46,7 +46,7 @@ fieldplacer --batch targets.txt --resume 20250120 --skip-failed --optimize
 
 `--batch` and `--group` read the same files, in any of three formats:
 
-1. A [name](names.md) or Gaia DR2 ID on each line:
+1. A [name](names.md) or [Gaia ID](star_catalogue.md#gaia-ids) on each line:
    ```
    TRAPPIST-1
    GJ 1214
@@ -70,7 +70,7 @@ Lines that start with `#` are ignored.
 ## Command-Line Arguments
 
 **Target Selection (required, mutually exclusive):**
-- `--target NAME` - Process single target, by [name](names.md) or Gaia DR2 source ID
+- `--target NAME` - Process single target, by [name](names.md) or [Gaia ID](star_catalogue.md#gaia-ids)
 - `--group NAME [NAME ...]` or `--group FILE` - Find the best pointing for several targets together
 - `--batch FILE` - Process multiple targets from a file, each with its own position
 

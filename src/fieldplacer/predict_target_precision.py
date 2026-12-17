@@ -28,7 +28,7 @@ from .optimization import optimize_target_position
 from .paths import find_file, get_runs_dir, short_path
 from .instrument_profile import PRECISION_MODELS, available_instruments
 from .precision_models import describe_score, prepare_model
-from .utils import create_run_directory, describe_target, file_name, labelled, target_name, to_float
+from .utils import create_run_directory, describe_target, file_name, gaia_release, labelled, target_name, to_float
 
 
 def _number(value):
@@ -42,7 +42,7 @@ def save_optimization_results(result, gaia_id, output_dir=None, config=None):
 
     Args:
         result: Dictionary returned from optimize_target_position()
-        gaia_id: Gaia DR2 source_id
+        gaia_id: Gaia source_id
         output_dir: Optional output directory (if None, creates default run dir)
         config: Configuration dictionary, which may set runs_dir
     """
@@ -57,6 +57,7 @@ def save_optimization_results(result, gaia_id, output_dir=None, config=None):
     serializable_result = {
         'name': target_name(gaia_id, config),
         'gaia_id': int(gaia_id),
+        'gaia_release': gaia_release(gaia_id, config),
         'status': result.get('status', 'SUCCESS'),
         'timestamp': result.get('timestamp', ''),
         'optimal_x': float(result['optimal_x']),
@@ -82,7 +83,7 @@ def save_optimization_results(result, gaia_id, output_dir=None, config=None):
     }
     serializable_result.update({key: result[key] for key in (
         'instrument', 'precision_model', 'band', 'target_mag', 'rotate_deg', 'exposure_time_s', 'bin_minutes',
-        'noise_budget', 'comparison_star_ids', 'blended_stars') if key in result})
+        'noise_budget', 'catalogue', 'comparison_star_ids', 'blended_stars') if key in result})
 
     with open(output_path, 'w') as f:
         json.dump(serializable_result, f, indent=2)
@@ -96,7 +97,7 @@ def predict(gaia_id, config, bad_pixel_map, optimize=False, save_results=False,
     Main prediction function for a given target star.
 
     Args:
-        gaia_id: Gaia DR2 source_id of target star
+        gaia_id: Gaia source_id of target star
         config: Configuration dictionary
         bad_pixel_map: 2D boolean array where True = bad pixel (passed in, not loaded)
         optimize: If True, optimize target position on detector. If False, assume centered.
@@ -118,6 +119,7 @@ def predict(gaia_id, config, bad_pixel_map, optimize=False, save_results=False,
         # Add metadata to result
         opt_result['name'] = target_name(gaia_id, config)
         opt_result['gaia_id'] = gaia_id
+        opt_result['gaia_release'] = gaia_release(gaia_id, config)
         opt_result['status'] = 'SUCCESS'
         opt_result['timestamp'] = datetime.now().isoformat()
         opt_result['processing_time_seconds'] = processing_time
@@ -160,7 +162,7 @@ def predict(gaia_id, config, bad_pixel_map, optimize=False, save_results=False,
                                  max_mag=magnitude_limits(target_mag, config)[1])
 
     # Filter comparison stars by magnitude range (from config)
-    comp_stars = stars_in_magnitude_range(field_stars, gaia_id, target_mag, config)
+    comp_stars = stars_in_magnitude_range(field_stars, target_mag, config)
     model, comp_stars = prepare_model(target, comp_stars, config)
 
     # Select comparison stars as the optimiser does, with the target at the detector centre
@@ -262,9 +264,10 @@ def main(argv=None):
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  # Single target, by name or Gaia DR2 ID
+  # Single target, by name or Gaia ID
   fieldplacer --target TRAPPIST-1 --optimize --save --viz
   fieldplacer --target 2635476908753563008 --optimize --save --viz
+  fieldplacer --target Gaia DR3 4393265392168829056 --optimize --save --viz
 
   # Several targets in one field, without comparison stars
   fieldplacer --group "GJ 3473" "LP 544-12" --absolute --save --viz
@@ -286,9 +289,10 @@ Examples:
     # Target specification (mutually exclusive)
     target_group = parser.add_mutually_exclusive_group(required=True)
     target_group.add_argument('--target', nargs='+', metavar='NAME',
-                              help='A single target: the name of a star or planet, or a Gaia DR2 source ID')
+                              help='A single target: the name of a star or planet, or a Gaia ID, which is '
+                                   "from DR2 unless you write, for example, 'Gaia DR3' before it")
     target_group.add_argument('--group', nargs='+', metavar='NAME',
-                              help='Several targets to observe together: their names or Gaia DR2 source IDs, or a file '
+                              help='Several targets to observe together: their names or Gaia IDs, or a file '
                                    'with one on each line. Finds the best pointing for all of them. Put quotes around '
                                    'names with spaces')
     target_group.add_argument('--batch', type=str, help='File with a list of targets to observe separately')
@@ -411,14 +415,14 @@ Examples:
 
     # Single target mode (unchanged)
     elif args.target:
-        (star,) = find_stars([' '.join(args.target)])
+        (star,) = find_stars([' '.join(args.target)], config['use_local_db'])
         if star.problem:
             parser.error(star.problem)
         use_names([star], config)
         gaia_id = star.gaia_id
 
         logger.info("\n" + "=" * 60)
-        logger.info(f"PROCESSING TARGET: {star.describe() if star.name else gaia_id}")
+        logger.info(f"PROCESSING TARGET: {star.describe() if star.name else star.full_id}")
         logger.info("=" * 60)
 
         # Run centered prediction if requested
@@ -479,7 +483,7 @@ Examples:
             print("Error: No targets found in target list")
             return
         stars, seen = [], {}
-        for star in find_stars(targets):
+        for star in find_stars(targets, config['use_local_db']):
             if star.gaia_id in seen:
                 print(f"{star.asked} is the same star as {seen[star.gaia_id]}, so it is only processed once")
                 continue
@@ -592,6 +596,7 @@ Examples:
                 failed_result = {
                     'name': star.name,
                     'gaia_id': gaia_id,
+                    'gaia_release': None if gaia_id is None else star.release,
                     'status': 'FAILED',
                     'timestamp': datetime.now().isoformat(),
                     'reference_image': short_path(config.get('reference_image')),

@@ -3,7 +3,7 @@ Reads files that list targets, for --batch and --group.
 
 There are three formats, and which one a file has is worked out from what is in it:
 
-- A name or Gaia DR2 ID on each line, and optionally a weight. A weight after a name needs a comma before it, as
+- A name or Gaia ID on each line, and optionally a weight. A weight after a name needs a comma before it, as
   names can have spaces and numbers in them.
 - Columns separated by spaces or commas, with the Gaia DR2 ID in the third.
 - A table with | between its columns, and a GAIA_ID column. Targets without an ID there are found by their name, from a
@@ -12,6 +12,8 @@ There are three formats, and which one a file has is worked out from what is in 
 import logging
 import re
 from pathlib import Path
+
+from .names import read_gaia_id
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +38,7 @@ def read_rows(path):
         path: Path to the file
 
     Returns:
-        List of (name or Gaia DR2 ID, weight) for each target, as text. The weight is None if it is not given.
+        List of (name or Gaia ID, weight) for each target, as text. The weight is None if it is not given.
 
     Raises:
         ValueError: If the file has no column of targets, or too many columns
@@ -86,10 +88,10 @@ def _read_table(path, lines):
     for number, row in table[1:]:
         gaia_id = cell(row, 'GAIA_ID')
         # Anything else in this column means that the ID is missing, such as a dash
-        target = gaia_id if gaia_id.isdigit() else next(filter(None, (cell(row, column) for column in wanted
+        target = gaia_id if read_gaia_id(gaia_id) else next(filter(None, (cell(row, column) for column in wanted
                                                                      if column != 'GAIA_ID')), '')
         if target:
             rows.append((target, cell(row, 'WEIGHT') or None))
         else:
-            logger.warning(f"WARNING: line {number} of {path} was ignored, as it has no Gaia DR2 ID or name")
+            logger.warning(f"WARNING: line {number} of {path} was ignored, as it has no Gaia ID or name")
     return rows

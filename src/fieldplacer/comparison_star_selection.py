@@ -65,10 +65,10 @@ def magnitude_limits(target_mag, config):
     return target_mag + limits['brighter_limit'], target_mag + limits['fainter_limit']
 
 
-def stars_in_magnitude_range(stars, target_id, target_mag, config):
-    """Get the stars in a table that are within the magnitude limits, leaving out the target."""
+def stars_in_magnitude_range(stars, target_mag, config):
+    """Get the stars in a table that are within the magnitude limits. The table should not have the target."""
     brightest, faintest = magnitude_limits(target_mag, config)
-    return stars[(stars['source_id'] != int(target_id)) & (stars['mag'] < faintest) & (stars['mag'] > brightest)]
+    return stars[(stars['mag'] < faintest) & (stars['mag'] > brightest)]
 
 
 def aperture_on_detector(x, y, radius, detector_width, detector_height, padding):

@@ -1,6 +1,6 @@
 # Naming targets
 
-Give a target by any name that it is known by, or by its Gaia DR2 ID:
+Give a target by any name that it is known by, or by its [Gaia ID](star_catalogue.md#gaia-ids):
 
 ```bash
 fieldplacer --target TRAPPIST-1 --optimize
@@ -31,24 +31,25 @@ Some names need more from you:
 
 - **Pairs of stars**, such as Luhman 16. Fieldplacer stops and lists the stars in it, with their IDs, for you to choose one.
 - **Stars that Gaia does not have**, such as Vega, which is too bright. Fieldplacer cannot use these as targets.
-- **Stars that are in Gaia DR3 but not DR2**, such as Wolf 359. Fieldplacer does not support these yet.
+- **Stars that are in Gaia DR3 but not DR2**, such as Wolf 359. These need a [local database](star_catalogue.md), as fieldplacer searches the online archive by DR2 ID.
 
 A name is never matched by its position alone. Nearby stars move, so an old position can be minutes of arc from where the star is now.
 
 ## Your own names
 
-To use a name that only you know, save it with its Gaia DR2 ID:
+To use a name that only you know, save it with its Gaia ID:
 
 ```bash
 fieldplacer name "my star" 2635476908753563008
+fieldplacer name "my other star" Gaia DR3 3864972938605115520
 ```
 
-This goes in `names.csv` in `~/.fieldplacer`, which you can also edit. It needs only the columns `name` and `gaia_dr2_id`, and the last line for each name is used. Do not save it from a spreadsheet program, as most of them round long numbers such as Gaia IDs.
+This goes in `names.csv` in `~/.fieldplacer`, which you can also edit. It needs only the columns `name` and `gaia_id`, and the last line for each name is used. Do not save it from a spreadsheet program, as most of them round long numbers such as Gaia IDs.
 
 Every name that is looked up is saved there too, so it is only looked up once. If one is wrong, save it again with the right ID.
 
 ## If SIMBAD is down
 
-Fieldplacer tries SIMBAD's mirrors in South Africa and at Harvard, then the NASA Exoplanet Archive. Names that are already saved, and Gaia DR2 IDs, do not need any of them.
+Fieldplacer tries SIMBAD's mirrors in South Africa and at Harvard, then the NASA Exoplanet Archive. Names that are already saved, and Gaia IDs, do not need any of them.
 
 The names that you look up are sent to these services. To keep one private, save it as your own name, or use its ID.

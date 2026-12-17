@@ -31,12 +31,12 @@ from .blends import find_blended_stars_of_group, star_width
 from .comparison_star_selection import aperture_on_detector, magnitude_limits
 from .coordinate_utils import find_detector_centers, offset_to_sky, propagate_to_now, sky_to_offset, star_pixels
 from .dither import dither_pattern, separations
-from .gaia_queries import get_group_properties, get_stars_around
+from .gaia_queries import catalogue_name, get_group_properties, get_stars_around
 from .names import find_stars, use_names
 from .noise_model import MphotNoise
 from .paths import short_path
 from .target_lists import find_list, read_rows
-from .utils import create_run_directory, safe_name, target_name
+from .utils import create_run_directory, describe_target, gaia_release, safe_name, target_name
 
 logger = logging.getLogger(__name__)
 
@@ -64,20 +64,20 @@ def read_group(arguments, config=None):
     Read the targets of a group, and find the Gaia IDs of any that are given by name.
 
     Args:
-        arguments: Names or Gaia DR2 IDs, or a single path to a file. The formats that it can have are
+        arguments: Names or Gaia IDs, or a single path to a file. The formats that it can have are
                    described in target_lists.py.
         config: Configuration dictionary. The names are put in it, to label the results with.
 
     Returns:
         name: For the results: the name of the file, or the first target
-        targets: Dictionary of Gaia DR2 source_id: weight, in the order given
+        targets: Dictionary of Gaia source_id: weight, in the order given
 
     Raises:
         FileNotFoundError, ValueError: With a message suitable for showing to the user
     """
     files = [argument for argument in arguments if _is_path(argument)]
     if files and len(arguments) > 1:
-        raise ValueError(f"Give either names and Gaia DR2 IDs, or one file: {' '.join(map(str, arguments))}")
+        raise ValueError(f"Give either names and Gaia IDs, or one file: {' '.join(map(str, arguments))}")
     if files:
         path = find_list(files[0])
         name, rows = path.stem, read_rows(path)
@@ -93,10 +93,10 @@ def read_group(arguments, config=None):
         except ValueError:
             weights.append(np.nan)
         if not 0 < weights[-1] < np.inf:
-            raise ValueError(f"Expected a name or Gaia DR2 ID, then optionally a weight greater than 0, but found: "
+            raise ValueError(f"Expected a name or Gaia ID, then optionally a weight greater than 0, but found: "
                              f"{target} {weight}")
 
-    stars = find_stars([target for target, _ in rows])
+    stars = find_stars([target for target, _ in rows], (config or {}).get('use_local_db', True))
     problems = [star.problem for star in stars if star.problem]
     if problems:
         if not files and any(argument.isalpha() or len(argument) < 9 and argument.isdigit() for argument in arguments):
@@ -107,7 +107,7 @@ def read_group(arguments, config=None):
         if star.gaia_id in targets:
             both = f"{seen[star.gaia_id]} and {star.asked}"
             raise ValueError(f"Target {star.asked} is in the list twice" if seen[star.gaia_id] == star.asked else
-                             f"{both} are the same star, Gaia DR2 {star.gaia_id}")
+                             f"{both} are the same star, {star.full_id}")
         targets[star.gaia_id], seen[star.gaia_id] = weight, star.asked
         if star.name:
             logger.info(star.describe())
@@ -503,7 +503,7 @@ def optimize_group(targets, config, bad_pixel_map, absolute=False, exposure=None
     Find the best pointing for several targets.
 
     Args:
-        targets: Dictionary of Gaia DR2 source_id: weight, from read_group
+        targets: Dictionary of Gaia source_id: weight, from read_group
         config: Configuration dictionary
         bad_pixel_map: 2D boolean array where True = bad pixel
         absolute: Do not use comparison stars
@@ -531,6 +531,7 @@ def optimize_group(targets, config, bad_pixel_map, absolute=False, exposure=None
     logger.info(f"\n=== Finding the Best Pointing for {len(targets)} Target{'s' if len(targets) > 1 else ''} ===")
     ids, weights = list(targets), np.array(list(targets.values()))
     properties = get_group_properties(ids, config, use_local_db)
+    _check_different(ids, properties, config)
     ra, dec = (np.array(axis) for axis in zip(*(propagate_to_now(target) for target in properties)))
     mags, teffs = (np.array([target[key] for target in properties], dtype=float) for key in ('mag', 'teff_val'))
 
@@ -565,7 +566,7 @@ def optimize_group(targets, config, bad_pixel_map, absolute=False, exposure=None
 
     comparisons = None
     if not absolute:
-        stars = _find_stars(search, x, y, mags, config, use_local_db)
+        stars = _find_stars(search, x, y, mags, [target['source_id'] for target in properties], config, use_local_db)
         logger.info(f"Potential comparison stars: {len(stars)}")
         comparisons = ComparisonStars(stars, mags, search, noise, exposures)
         x, y, time = keep_best(_quietest(comparisons, search, x, y, time))
@@ -588,6 +589,7 @@ def optimize_group(targets, config, bad_pixel_map, absolute=False, exposure=None
         'bin_minutes': bin_minutes,
         'instrument': config['instrument'], 'precision_model': config['precision_model'], 'band': config['band'],
         'rotate_deg': config['rotate_deg'],
+        'catalogue': catalogue_name(use_local_db),
         'bad_pixel_map': short_path(config['detector']['bad_pixel_map_path']),
         'reference_image': short_path(config.get('reference_image')),
     })
@@ -598,7 +600,16 @@ def optimize_group(targets, config, bad_pixel_map, absolute=False, exposure=None
     return result
 
 
-def _find_stars(search, x, y, target_mags, config, use_local_db):
+def _check_different(ids, properties, config):
+    """Check that no two targets are the same star, which is possible if their IDs are from different Gaia releases."""
+    seen = {}
+    for gaia_id, target in zip(ids, properties):
+        other = seen.setdefault(target['source_id'], gaia_id)
+        if other != gaia_id:
+            raise ValueError(f"{describe_target(other, config)} and {describe_target(gaia_id, config)} are the same star")
+
+
+def _find_stars(search, x, y, target_mags, target_ids, config, use_local_db):
     """Get the stars that can be on the detector at any of the pointings, leaving out the targets."""
     east, north = sky_to_offset(*search.centers(x, y), search.middle_ra, search.middle_dec)
     middle = [(np.nanmin(axis) + np.nanmax(axis)) / 2 for axis in (east, north)]
@@ -613,12 +624,7 @@ def _find_stars(search, x, y, target_mags, config, use_local_db):
         stars = get_stars_around(float(ra), float(dec), *half, config, use_local_db, max_mag=faintest)
     except ValueError as error:
         raise ValueError(f"{error}. Use --absolute if you do not need them") from error
-    # By position, as the local database does not give the DR2 IDs of other stars
-    is_target = np.zeros(len(stars), bool)
-    for target_ra, target_dec in zip(search.ra, search.dec):
-        offsets = sky_to_offset(np.asarray(stars['ra'], float), np.asarray(stars['dec'], float), target_ra, target_dec)
-        is_target |= np.hypot(*offsets) * 3600 < 0.1
-    return stars[~is_target]
+    return stars[~np.isin(np.asarray(stars['source_id']), target_ids)]
 
 
 def _describe(search, exposures, comparisons, noise, x, y, time, ids, properties):
@@ -640,6 +646,7 @@ def _describe(search, exposures, comparisons, noise, x, y, time, ids, properties
         status, seen = _overall(statuses[i]), on[:, i]
         star = {
             'name': target_name(gaia_id, search.config), 'gaia_id': int(gaia_id),
+            'gaia_release': gaia_release(gaia_id, search.config),
             'weight': float(search.weights[i]), 'status': status,
             'x': float(px[0, i]), 'y': float(py[0, i]),
             'ra': float(search.ra[i]), 'dec': float(search.dec[i]),
@@ -770,7 +777,7 @@ def _show_result(result, config):
                         f"({spare * config['detector']['pixel_scale_arcsec']:.1f} arcsec).\n")
 
     has_noise, has_stars = result['exposure_time_s'] is not None, not result['absolute']
-    logger.info(f"{'Target' if any(star['name'] for star in result['targets']) else 'Gaia DR2 ID':<{width}}{'X':>8}{'Y':>8}{config['band']:>8}" + (f"{'SNR':>8}" if has_noise else '')
+    logger.info(f"{'Target' if any(star['name'] for star in result['targets']) else 'Gaia ID':<{width}}{'X':>8}{'Y':>8}{config['band']:>8}" + (f"{'SNR':>8}" if has_noise else '')
                 + (f"{'Comp. stars':>13}" if has_stars else '') + (f"{'Precision':>11}" if has_stars and has_noise else '')
                 + '  Status')
     for star in result['targets']:

@@ -41,10 +41,15 @@ def target_name(gaia_id, config=None):
     return (config or {}).get('target_names', {}).get(int(gaia_id))
 
 
+def gaia_release(gaia_id, config=None):
+    """Get the number of the Gaia release that a target's ID is from. It is DR2 unless the user said otherwise."""
+    return (config or {}).get('target_releases', {}).get(int(gaia_id), 2)
+
+
 def describe_target(gaia_id, config=None):
     """Get what to call a target in messages and the titles of pictures."""
-    name = target_name(gaia_id, config)
-    return f"{name} (Gaia DR2 {gaia_id})" if name else f"Gaia DR2 {gaia_id}"
+    name, full_id = target_name(gaia_id, config), f"Gaia DR{gaia_release(gaia_id, config)} {gaia_id}"
+    return f"{name} ({full_id})" if name else full_id
 
 
 def safe_name(name):

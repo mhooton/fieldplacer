@@ -17,10 +17,10 @@ By default, it assumes differential photometry and looks for comparison stars fo
 
 ## The list of targets
 
-Give [names](names.md) or Gaia DR2 IDs on the command line, or a file with one on each line. After a comma, you can give a target's **weight**, which is how many ordinary targets it is worth. Without one, a target counts as 1:
+Give [names](names.md) or [Gaia IDs](star_catalogue.md#gaia-ids) on the command line, or a file with one on each line. After a comma, you can give a target's **weight**, which is how many ordinary targets it is worth. Without one, a target counts as 1:
 
 ```
-# name or Gaia DR2 ID, weight
+# name or Gaia ID, weight
 GJ 3473, 3
 LP 544-12
 604920962249663360

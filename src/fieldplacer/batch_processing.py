@@ -14,7 +14,7 @@ def read_target_list(filename):
                   is described in target_lists.py. Weights are not used.
 
     Returns:
-        List of names and Gaia DR2 IDs, as text
+        List of names and Gaia IDs, as text
     """
     targets = [target for target, _ in read_rows(find_list(filename))]
     print(f"Read {len(targets)} targets from {filename}")
@@ -74,7 +74,8 @@ CSV_COLUMNS = [
     'bin_minutes',
     'rotate_deg',
     'blended_light',
-    'name'
+    'name',
+    'gaia_release'
 ]
 
 
