@@ -9,7 +9,7 @@ Describe a new instrument to fieldplacer.
 
 The result is saved in the user's own folder, and used with:
 
-    fieldplacer --instrument NAME --target GAIA_DR2_ID --optimize
+    fieldplacer --instrument NAME --target STAR --optimize
 """
 import argparse
 import difflib
@@ -621,6 +621,6 @@ def main(argv=None, ask=input):
         return 1
 
     print(f"\nSaved to {path}\nUse it with:\n"
-          f"  fieldplacer --instrument {args.name} --target GAIA_DR2_ID --optimize")
+          f"  fieldplacer --instrument {args.name} --target STAR --optimize")
     return 0
 

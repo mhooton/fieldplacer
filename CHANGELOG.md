@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0
+
+Not released yet.
+
+- Can use a local database from Gaia DR4, as well as DR3. Results say which catalogue was used.
+- Takes Gaia DR3 and DR4 IDs, such as `Gaia DR3 3864972938605115520`. A number alone is still a DR2 ID.
+  DR4 IDs need a local DR4 database.
+- With a local database, stars that are not in DR2 can be targets, such as Wolf 359.
+- Results give the Gaia release of each target's ID, as `gaia_release`.
+- `names.csv` has a column `gaia_id` in place of `gaia_dr2_id`. Files from 0.2.0 still work.
+
 ## 0.2.0
 
 Released on 17 December 2026.

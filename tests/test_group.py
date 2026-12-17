@@ -278,7 +278,7 @@ class TestComparisonStarsOfGroups(FieldplacerTestCase):
         for time in (0, len(exposures.times) - 1):
             number, score, chosen = comparisons.choose(centers, time, px, py)
             for i, mag in enumerate(mags):
-                stars = stars_in_magnitude_range(others, 0, mag, config)
+                stars = stars_in_magnitude_range(others, mag, config)
                 star_rates = noise.rates(stars['mag'], stars['teff_val'])
                 keep = exposures.times[time] < np.asarray(noise.saturation_time(star_rates))
                 stars, star_rates = stars[keep], star_rates[keep]
@@ -335,7 +335,7 @@ class TestGroups(GroupTestCase):
         # The predictions agree exactly at the same position
         target = gaia_queries.get_target_properties(TARGET, config)
         ra, dec = coordinate_utils.propagate_to_now(target)
-        stars = stars_in_magnitude_range(gaia_queries.get_field_jmag(TARGET, config, 2), TARGET, 12.0, config)
+        stars = stars_in_magnitude_range(gaia_queries.get_field_jmag(TARGET, config, 2), 12.0, config)
         model, stars = optimization.prepare_model(target, stars, config)
         same = optimization.test_single_position(star['x'], star['y'], ra, dec, stars, config, bad_pixel_map,
                                                  WIDTH, HEIGHT, 6, 10, model)

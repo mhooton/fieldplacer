@@ -25,7 +25,7 @@ from test_fieldplacer import HEIGHT, TARGET, WIDTH, FieldplacerTestCase
 
 from fieldplacer import cli, gaia_queries, names, predict_target_precision, target_lists, utils
 
-TRAPPIST, G139 = 2635476908753563008, 4393265392167891712
+TRAPPIST, G139, WOLF = 2635476908753563008, 4393265392167891712, 3864972938605115520
 
 # SIMBAD's objects: number, name, type, description of the type, G magnitude and Gaia IDs
 OBJECTS = {
@@ -91,6 +91,7 @@ class FakeServices:
             'TOI-4306.01': ('LP 890-9 b', {'LP 890-9': star, 'LP 544-12': other}, ['LP 890-9 b']),
             'Kepler Pair': ('Kepler Pair', {'Kepler Pair A': star, 'Kepler Pair B': other}, []),
             'M67': ('M67', {'M67': {'alias_set': {'aliases': ['M67']}}}, []),
+            'New Star': ('New Star', {'New Star': {'alias_set': {'aliases': ['Gaia DR4 8', 'Gaia DR3 9']}}}, []),
         }
         if params['objname'] not in known:
             answer = {'manifest': {'lookup_status': 'System Not Found'}}
@@ -130,8 +131,9 @@ class TestFindingNames(NamesTestCase):
     def test_gaia_ids_need_no_lookup(self):
         self.assertEqual([star.gaia_id for star in self.find('111', 'Gaia DR2 5', 'gaia dr2 6')], [111, 5, 6])
         self.assertEqual(self.services.asked, [])
-        self.assertIsNone(names.read_gaia_id('Gaia DR3 5'))
-        self.assertIsNone(names.read_gaia_id('GJ 5'))
+        for text, expected in (('5', (5, 2)), ('gaia dr3 5', (5, 3)), ('Gaia DR4 5', (5, 4)), ('GaiaDR3 5', (5, 3)),
+                               ('GJ 5', None), ('Gaia DR1 5', None), ('Gaia 5', None), ('', None)):
+            self.assertEqual(names.read_gaia_id(text), expected, text)
 
     def test_planets_give_their_stars(self):
         planet, companion, star = self.find('GJ 86 b', 'GJ 86 B', 'GJ 86')
@@ -149,30 +151,52 @@ class TestFindingNames(NamesTestCase):
         self.assertNotIn('Luhman 16', self.services.asked)  # NASA
         # One with no separate stars listed is a single star to Gaia. A planet is not a second star.
         self.assertEqual(self.find('EX Two')[0].gaia_id, 77)
-        self.assertIn('more than one Gaia DR2 ID. Choose one of: 78, 79', self.find('EX Many')[0].problem)
+        self.assertIn('more than one Gaia DR2 ID. Choose one of: Gaia DR2 78, Gaia DR2 79', self.find('EX Many')[0].problem)
 
     def test_stars_that_are_not_in_gaia(self):
         cluster, unknown = self.find('M67', 'Nonsense 5')
-        self.assertEqual(cluster.problem, "M67 has no Gaia DR2 ID in SIMBAD, where its type is 'Open Cluster', or in the "
-                                          "NASA Exoplanet Archive. Check how it is written, or give its Gaia DR2 ID")
+        self.assertEqual(cluster.problem, "M67 has no Gaia ID in SIMBAD, where its type is 'Open Cluster', or in the "
+                                          "NASA Exoplanet Archive. Check how it is written, or give its Gaia ID")
         self.assertEqual(unknown.problem, 'Nonsense 5 was not found in SIMBAD, and is not in the NASA Exoplanet Archive. '
-                                          'Check how it is written, or give its Gaia DR2 ID')
+                                          'Check how it is written, or give its Gaia ID')
 
     def test_only_a_dr3_id(self):
-        for table, expected in ((Table({'dr2_source_id': [7, 8], 'angular_distance': [0.1, 5.0]}), 7),
-                                (Table({'dr2_source_id': [], 'angular_distance': []}), None)):
-            with mock.patch.object(gaia_queries, 'query_archive', return_value=table) as archive:
-                names.names_file().unlink(missing_ok=True)
-                (star,) = self.find('Wolf 359')
-            self.assertIn('dr3_source_id IN (3864972938605115520)', archive.call_args[0][0])
-            self.assertEqual(star.gaia_id, expected)
-        self.assertIn('Wolf 359 is Gaia DR3 3864972938605115520, but has no match in Gaia DR2', star.problem)
+        with mock.patch.object(gaia_queries, 'query_archive') as archive:
+            (star,) = self.find('Wolf 359')
+            self.assertEqual(star.describe(), f'Wolf 359: Gaia DR3 {WOLF}, G=11.0 (Wolf 359 in SIMBAD)')
+            self.services.asked.clear()
+            (star,) = self.find('wolf359')
+            self.assertEqual((star.gaia_id, star.release, self.services.asked), (WOLF, 3, []))
+            archive.assert_not_called()
+
+    def test_the_archive_needs_dr2_ids(self):
+        def find(answer, *asked):
+            names.names_file().unlink(missing_ok=True)
+            with mock.patch.object(gaia_queries, 'query_archive', side_effect=[answer]) as archive:
+                return names.find_stars(asked, use_local_db=False), archive
+
+        table = Table({'dr3_source_id': [WOLF, 5, WOLF], 'dr2_source_id': [7, 6, 8], 'angular_distance': [0.1, 0.2, 5.0]})
+        stars, archive = find(table, 'Wolf 359', 'Gaia DR3 5', 'Gaia DR2 9', 'GJ 1214')
+        self.assertEqual([(star.gaia_id, star.release) for star in stars], [(7, 2), (6, 2), (9, 2), (G139, 2)])
+        self.assertIn(f'dr3_source_id IN (5, {WOLF})', archive.call_args[0][0])
+        # A name is saved with the ID that was found, so the archive is not asked again
+        (star,) = names.find_stars(['Wolf 359'], use_local_db=False)
+        self.assertEqual((star.gaia_id, star.release), (7, 2))
+
+        (star, other), _ = find(table[:0], 'Wolf 359', 'Gaia DR4 5')
+        self.assertEqual(star.problem, f'Wolf 359 is Gaia DR3 {WOLF}, which has no match in Gaia DR2. It can only be '
+                                       f'found in a local database')
+        self.assertEqual(other.problem, 'Gaia DR4 5 can only be found in a local database from Gaia DR4')
+        self.assertEqual((star.gaia_id, other.gaia_id), (None, None))
+        (star,), _ = find(ConnectionError('offline'), 'Gaia DR3 5')
+        self.assertIn('could not be looked up', star.problem)
 
     def test_nasa_knows_other_names(self):
         star, planet, pair = self.find('SPECULOOS-2', 'TOI-4306.01', 'Kepler Pair')
         for found in star, planet:
             self.assertEqual((found.gaia_id, found.matched), (4886243456388510720, 'LP 890-9'))
         self.assertIn('(LP 890-9 in the NASA Exoplanet Archive)', star.describe())
+        self.assertEqual([(found.gaia_id, found.release) for found in self.find('New Star')], [(9, 3)])
         self.assertEqual(pair.problem, 'Kepler Pair is more than one star. Choose one of: Kepler Pair A; Kepler Pair B')
 
 
@@ -193,7 +217,7 @@ class TestOutages(NamesTestCase):
             found, unknown = self.find('SPECULOOS-2', 'GJ 1214')
         self.assertEqual(found.gaia_id, 4886243456388510720)
         self.assertEqual(unknown.problem, 'GJ 1214 could not be looked up in SIMBAD, and is not in the NASA Exoplanet '
-                                          'Archive. Check how it is written, or give its Gaia DR2 ID')
+                                          'Archive. Check how it is written, or give its Gaia ID')
         self.assertEqual(len(logs.output), 1)
         self.assertEqual(len([site for site in self.services.asked if site.startswith('simbad')]), 3)
 
@@ -234,6 +258,19 @@ class TestSavedNames(NamesTestCase):
             self.assertEqual([star.gaia_id for star in self.find('Sp2306-0502', 'β star')], [12, 34])
         self.assertIn('line 4', logs.output[0])
         self.assertEqual(self.services.asked, [])
+
+    def test_names_for_other_releases(self):
+        self.assertIn(f'Saved my star as Gaia DR3 {WOLF}', self.main('my', 'star', 'Gaia', 'DR3', str(WOLF)))
+        self.assertIn(f'my star: Gaia DR3 {WOLF} (your own name', self.main('my star'))
+        # An ID on its own is not a name to save
+        self.assertIn(f'Gaia DR3 {WOLF}: Gaia DR3 {WOLF}', self.main('Gaia', 'DR3', str(WOLF)))
+        self.assertEqual(len(names.load_names()), 1)
+
+    def test_file_from_before_other_releases(self):
+        names.names_file().parent.mkdir(parents=True, exist_ok=True)
+        names.names_file().write_text('name,gaia_dr2_id,matched,source,date\nold star,12,x,SIMBAD,2026-12-17\n')
+        self.main('new star', f'Gaia DR3 {WOLF}')
+        self.assertEqual([(star.gaia_id, star.release) for star in self.find('old star', 'new star')], [(12, 2), (WOLF, 3)])
 
     def test_folder_that_cannot_be_written(self):
         names.names_file().parent.parent.mkdir(exist_ok=True)
@@ -302,7 +339,7 @@ class TestTargetsByName(NamesTestCase):
         output, rows = batch()
         self.assertEqual(rows, [('Test Star', str(TARGET), 'SUCCESS'), ('M67', '', 'FAILED'), ('', '1000', 'SUCCESS')])
         self.assertIn('Test Star b is the same star as Test Star, so it is only processed once', output)
-        self.assertIn('M67 → FAILED (M67 has no Gaia DR2 ID', output)
+        self.assertIn('M67 → FAILED (M67 has no Gaia ID', output)
         self.assertTrue((self.runs / f'Test_Star_{self.today}' / 'optimization_Test_Star.json').exists())
         # Only the target that failed is tried again, and not if it should be skipped
         self.assertEqual(batch('--resume', self.today)[1][3:], [('M67', '', 'FAILED')])
@@ -339,6 +376,7 @@ class TestLists(NamesTestCase):
         self.assertEqual(self.read('| OBJECT | GAIA_ID | WEIGHT |\n|---|---|---|\n| x | 12 | 2 |\n| GJ 1214 | -- | |\n'),
                          [('12', '2'), ('GJ 1214', None)])
         self.assertEqual(self.read('| NAME |\n| GJ 1214 |\n'), [('GJ 1214', None)])
+        self.assertEqual(self.read('| NAME | GAIA_ID |\n| x | Gaia DR3 12 |\n'), [('Gaia DR3 12', None)])
 
 
 if __name__ == '__main__':

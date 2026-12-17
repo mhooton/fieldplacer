@@ -58,7 +58,7 @@ def find_blended_stars(gaia_id, target, config):
     including very close pairs. The fractions are estimates, as the instrument's filter is different.
 
     Args:
-        gaia_id: Gaia DR2 source_id of the target
+        gaia_id: Gaia source_id of the target
         target: Dictionary from gaia_queries.get_target_properties
         config: Configuration dictionary
 
@@ -85,7 +85,7 @@ def find_blended_stars_of_group(gaia_ids, targets, config):
     moved = [np.hypot(target['pmra'], target['pmdec']) / 1000 * abs(get_current_julian_year() - target['ref_epoch'])
              for target in targets]
     try:
-        nearby = get_nearby_stars(gaia_ids, *zip(*positions),
+        nearby = get_nearby_stars([target['source_id'] for target in targets], *zip(*positions),
                                   [(radius + SEARCH_WIDTHS * fwhm + distance) / 3600 for distance in moved],
                                   config.get('use_local_db', True))
     except Exception as error:  # the Gaia archive can fail in many ways, and this is only for information

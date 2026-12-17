@@ -1,12 +1,14 @@
 import os
+import re
 import sqlite3
 import time
 from functools import lru_cache
+from typing import NamedTuple
 import numpy as np
 import requests.exceptions
 from astropy.table import Table
 from .coordinate_utils import get_current_julian_year, propagate_position, propagate_to_now, sky_to_offset
-from .utils import target_name
+from .utils import gaia_release, target_name
 import logging
 
 DEFAULT_TEFF_FALLBACK = 3000.0
@@ -43,6 +45,68 @@ def use_local_database(setting=None):
         raise FileNotFoundError(f"The local Gaia database was not found: {local_database_path()}. Correct "
                                 f"GAIADATABASEPATH, or set use_local_db to false to use the online archive.")
     return found
+
+
+class _Database(NamedTuple):
+    """What a local database has."""
+    release: int  # of Gaia
+    epoch: float  # of the positions (Julian year)
+    tables: list  # names of those that can have a target
+    has_older_ids: bool  # a table of the DR2 and DR3 IDs that changed
+
+
+def _describe_database(conn):
+    """Find out which release of Gaia a local database is from, and how to find stars in it."""
+    names = [name for name, in conn.execute("SELECT name FROM sqlite_master WHERE type IN ('table', 'view')")]
+    release, epoch = 3, GAIA_DR3_EPOCH  # databases from before DR4 do not say
+    if 'catalogue_info' in names:
+        release, epoch = conn.execute('SELECT gaia_release, ref_epoch FROM catalogue_info').fetchone()
+        release = int(release.removeprefix('DR'))
+    tables = [name for name in names if re.fullmatch(r'-?\d+_-?\d+', name) or name == 'custom_sources']
+    return _Database(release, epoch, tables, 'older_ids' in names)
+
+
+def _newest_id(conn, database, gaia_id, release):
+    """Get the ID that a star now has in a local database, from its ID in an earlier release."""
+    if database.has_older_ids and release < database.release:
+        found = conn.execute('SELECT source_id FROM older_ids WHERE old_id = ? AND release = ?',
+                             (int(gaia_id), release)).fetchone()
+        if found:
+            return found[0]
+    return int(gaia_id)  # most stars keep their ID
+
+
+def newest_ids(gaia_ids, release, use_local_db=True):
+    """
+    Get the IDs that stars have in the catalogue, from their IDs in an earlier release.
+
+    Args:
+        gaia_ids: Gaia source_ids
+        release: Number of the Gaia release that they are from
+        use_local_db: Use the local database (default) rather than the Gaia TAP archive
+
+    Returns:
+        List of IDs. They are unchanged if the catalogue has no list of those that changed.
+    """
+    if not use_local_db:
+        return [int(gaia_id) for gaia_id in gaia_ids]
+    conn = sqlite3.connect(local_database_path())
+    try:
+        database = _describe_database(conn)
+        return [_newest_id(conn, database, gaia_id, release) for gaia_id in gaia_ids]
+    finally:
+        conn.close()
+
+
+def catalogue_name(use_local_db=True):
+    """Get the name of the catalogue that comparison stars are from, such as 'Gaia DR2'."""
+    if not use_local_db:
+        return 'Gaia DR2'
+    conn = sqlite3.connect(local_database_path())
+    try:
+        return f'Gaia DR{_describe_database(conn).release}'
+    finally:
+        conn.close()
 
 
 def _get_gaia():
@@ -241,20 +305,21 @@ def _band(config):
     return (config or {}).get('band', 'J')
 
 
-def _build_target(gaia_id, config, ra, dec, pmra, pmdec, ref_epoch, teff, g_mag, j_m, mag):
+def _build_target(gaia_id, config, source_id, ra, dec, pmra, pmdec, ref_epoch, teff, g_mag, j_m, mag):
     """
     Build the dictionary of target properties, filling in missing values where possible.
 
     If the band is J and the target has no 2MASS match, J is estimated from G and Teff.
 
     Args:
-        gaia_id: Gaia DR2 source_id of the target star
+        gaia_id: Gaia source_id that the user gave
         config: Configuration dictionary (used for band and teff_fallback)
-        ra, dec, pmra, pmdec, ref_epoch, teff, g_mag, j_m: Catalogue values
+        source_id, ra, dec, pmra, pmdec, ref_epoch, teff, g_mag, j_m: Catalogue values
         mag: Magnitude in the configured band
 
     Returns:
-        dict with keys: ra, dec, pmra, pmdec, ref_epoch, g_mag, j_m, mag, teff_val, j_estimated
+        dict with keys: source_id, ra, dec, pmra, pmdec, ref_epoch, g_mag, j_m, mag, teff_val, j_estimated
+            source_id: The star's ID in the catalogue, which can be different from the one that the user gave
             ra, dec: Catalogue position at ref_epoch, not the current position
             g_mag: Gaia G magnitude, or None if it is missing
             j_m: 2MASS J magnitude, or None if it is missing and not needed
@@ -289,6 +354,7 @@ def _build_target(gaia_id, config, ra, dec, pmra, pmdec, ref_epoch, teff, g_mag,
         )
 
     return {
+        'source_id': int(source_id),
         'ra': float(ra),
         'dec': float(dec),
         'pmra': _float_or_none(pmra) or 0.0,
@@ -340,7 +406,7 @@ def _get_targets_archive(gaia_ids, config=None):
                 raise ValueError(f"Target star {gaia_id} not found in Gaia DR2")
             row = rows[gaia_id]
             targets[gaia_id] = _build_target(
-                gaia_id, config, row['ra'], row['dec'], row['pmra'], row['pmdec'],
+                gaia_id, config, gaia_id, row['ra'], row['dec'], row['pmra'], row['pmdec'],
                 _float_or_none(row['ref_epoch']) or 2015.5, row['teff_val'], row['phot_g_mean_mag'],
                 row['j_m'], row[mag])
         except ValueError as error:
@@ -357,12 +423,12 @@ def _check_band_available(error, band):
 
 def get_target_properties_local(gaia_id, config):
     """
-    Retrieve properties of the target star from the local Gaia DR3 SQLite
-    database, looked up by DR2 source_id.
+    Retrieve properties of the target star from the local Gaia database.
 
     Args:
-        gaia_id: Gaia DR2 source_id of the target star (int or str)
-        config: Configuration dictionary (used for band and teff_fallback)
+        gaia_id: Gaia source_id of the target star (int or str). It is from DR2 unless config['target_releases']
+                 says otherwise.
+        config: Configuration dictionary (used for band, teff_fallback and the target's name)
 
     Returns:
         dict, as for _build_target
@@ -370,44 +436,34 @@ def get_target_properties_local(gaia_id, config):
     Raises:
         ValueError: If target not found, or its magnitude cannot be determined
     """
-    db_path = local_database_path()
-
-    # Determine which declination shard to query by doing a full-sky check.
-    # We don't know dec yet, so query all shards until the source is found.
-    # In practice the target is nearly always in one shard so this is fast.
-    conn = sqlite3.connect(db_path)
+    band, release = _band(config), gaia_release(gaia_id, config)
+    conn = sqlite3.connect(local_database_path())
     try:
-        cursor = conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table'"
-        )
-        shards = [row[0] for row in cursor.fetchall()]
+        database = _describe_database(conn)
+        if release > database.release:
+            raise ValueError(f"The local Gaia database is from Gaia DR{database.release}, so it cannot be searched for "
+                             f"Gaia DR{release} {gaia_id}")
+        # The DR3 databases have the DR2 ID of each star, rather than a table of those that changed
+        column = 'dr2_source_id' if release == 2 and not database.has_older_ids else 'source_id'
+        newest_id = _newest_id(conn, database, gaia_id, release)
 
-        row = None
-        for shard in shards:
-            try:
-                cursor = conn.execute(
-                    f"SELECT ra, dec, pmra, pmdec, phot_g_mean_mag, "
-                    f"teff_gspphot, j_m, {LOCAL_MAGS[_band(config)]} FROM '{shard}' "
-                    f"WHERE dr2_source_id = ?",
-                    (str(gaia_id),)
-                )
-                result = cursor.fetchone()
-                if result is not None:
-                    row = result
-                    break
-            except Exception as e:
-                _check_band_available(e, _band(config))
-                continue
+        # The ID does not give the declination, so look in each table. This is fast if the database has an index.
+        for table in database.tables:
+            # If the IDs in the database are text, SQLite converts this one to text too
+            row = conn.execute(f"SELECT source_id, ra, dec, pmra, pmdec, phot_g_mean_mag, teff_gspphot, j_m, "
+                               f"{LOCAL_MAGS[band]} FROM '{table}' WHERE {column} = ?", (newest_id,)).fetchone()
+            if row is not None:
+                break
+        else:
+            raise ValueError(f"Target star {gaia_id} not found in local Gaia database")
+    except sqlite3.OperationalError as error:
+        _check_band_available(error, band)
+        raise
     finally:
         conn.close()
 
-    if row is None:
-        raise ValueError(
-            f"Target star {gaia_id} not found in local Gaia database"
-        )
-
-    ra, dec, pmra, pmdec, g_mag, teff, j_m, mag = row
-    return _build_target(gaia_id, config, ra, dec, pmra, pmdec, GAIA_DR3_EPOCH, teff, g_mag, j_m, mag)
+    source_id, ra, dec, pmra, pmdec, g_mag, teff, j_m, mag = row
+    return _build_target(gaia_id, config, source_id, ra, dec, pmra, pmdec, database.epoch, teff, g_mag, j_m, mag)
 
 
 def _query_archive(ra, dec, half_width, half_height, band, exclude_id=None, max_mag=None, brightest=None):
@@ -418,7 +474,7 @@ def _query_archive(ra, dec, half_width, half_height, band, exclude_id=None, max_
         ra, dec: Box centre (degrees)
         half_width, half_height: Half-size of the box on the sky (degrees)
         band: Key of ARCHIVE_MAGS
-        exclude_id: Gaia DR2 source_id of a star to leave out
+        exclude_id: The catalogue's source_id of a star to leave out
         max_mag: Faintest magnitude to return
         brightest: Return only this many stars
 
@@ -465,7 +521,7 @@ def _query_archive_boxes(boxes, band, exclude_id=None, max_mag=None, brightest=N
 
 def _query_local(ra, dec, half_width, half_height, band, exclude_id=None, max_mag=None, brightest=None):
     """
-    Query the local Gaia DR3 SQLite database for stars in a box on the sky.
+    Query the local Gaia database for stars in a box on the sky.
 
     Stars with no magnitude in the band are silently excluded (consistent with the archive query).
 
@@ -480,16 +536,14 @@ def _query_local(ra, dec, half_width, half_height, band, exclude_id=None, max_ma
                   f"{mag} {f'<= {float(max_mag)}' if max_mag is not None else 'IS NOT NULL'}"]
     parameters = ()
     if exclude_id is not None:
-        # Stars with no DR2 counterpart have no dr2_source_id, and != would leave them out. The
-        # database has no J magnitudes for them, so this only matters in the Gaia bands.
-        conditions.append("dr2_source_id != ?" if band == 'J' else "(dr2_source_id IS NULL OR dr2_source_id != ?)")
-        parameters = (str(exclude_id),)
+        conditions.append("source_id != ?")
+        parameters = (int(exclude_id),)
     limit = f"ORDER BY {mag} LIMIT {int(brightest)}" if brightest else ''
 
     # Iterate over all declination shards that overlap the search box
     dec_floors = np.arange(np.floor(min_dec), np.ceil(max_dec) + 1, 1)
     conn = sqlite3.connect(local_database_path())
-    rows = []
+    epoch, rows = _describe_database(conn).epoch, []
     for low, high in zip(dec_floors[:-1], dec_floors[1:]):
         shard = f"{int(low)}_{int(high)}"
         try:
@@ -505,7 +559,7 @@ def _query_local(ra, dec, half_width, half_height, band, exclude_id=None, max_ma
     table['source_id'] = np.array(columns[0], dtype=np.int64)
     for name, column in zip(('ra', 'dec', 'pmra', 'pmdec', 'mag', 'teff_val'), columns[1:]):
         table[name] = np.array(column, dtype=float)  # None becomes NaN
-    table['ref_epoch'] = np.full(len(table), GAIA_DR3_EPOCH)
+    table['ref_epoch'] = np.full(len(table), epoch)
     if band == 'J':
         table['j_m'] = table['mag']
     table.sort('mag')
@@ -568,7 +622,7 @@ def get_stars_around(ra, dec, half_width, half_height, config, use_local_db=True
         config: Configuration dictionary
         use_local_db: Use the local database (default) rather than the Gaia TAP archive
         max_mag: Faintest magnitude to return (default: no limit)
-        exclude_id: Gaia DR2 source_id of a star to leave out
+        exclude_id: The catalogue's source_id of a star to leave out
 
     Returns:
         Astropy Table with columns including source_id, ra, dec (at the current epoch), mag and
@@ -587,7 +641,7 @@ def get_field_jmag(gaia_id, config, expansion_factor=1.0, use_local_db=True, max
     Find the stars around a target that have a magnitude in the instrument's catalogue band.
 
     Args:
-        gaia_id: Gaia DR2 source_id of the target star
+        gaia_id: Gaia source_id of the target star
         config: Configuration dictionary
         expansion_factor: Factor to expand FOV (1.0 = config FOV, >1.0 = larger)
         use_local_db: Use the local database (default) rather than the Gaia TAP archive
@@ -602,15 +656,16 @@ def get_field_jmag(gaia_id, config, expansion_factor=1.0, use_local_db=True, max
     half_width = config['field_of_view']['width_arcmin'] / 60 * expansion_factor / 2.0
     half_height = config['field_of_view']['height_arcmin'] / 60 * expansion_factor / 2.0
 
-    return get_stars_around(ra, dec, half_width, half_height, config, use_local_db, max_mag, exclude_id=gaia_id)
+    return get_stars_around(ra, dec, half_width, half_height, config, use_local_db, max_mag,
+                            exclude_id=target['source_id'])
 
 
-def get_nearby_stars(gaia_ids, ra, dec, radius, use_local_db=True):
+def get_nearby_stars(source_ids, ra, dec, radius, use_local_db=True):
     """
     Find every star close to each of several targets, whether or not it is in 2MASS.
 
     Args:
-        gaia_ids: Gaia DR2 source_ids of the targets. Each is left out of its own table.
+        source_ids: The catalogue's source_ids of the targets. Each is left out of its own table.
         ra, dec: Lists of the current positions of the targets (degrees)
         radius: List of half-sizes of the boxes on the sky to search (degrees)
         use_local_db: Use the local database (default) rather than the Gaia TAP archive. It leaves
@@ -620,7 +675,7 @@ def get_nearby_stars(gaia_ids, ra, dec, radius, use_local_db=True):
         List of Astropy Tables, one for each target, with columns including source_id, ra, dec (at the
         current epoch) and mag (Gaia G)
     """
-    epoch, boxes = get_current_julian_year(), list(zip(gaia_ids, ra, dec, radius))
+    epoch, boxes = get_current_julian_year(), list(zip(source_ids, ra, dec, radius))
     if use_local_db:
         return [_move_to_epoch(_query_local(*box[1:], box[3], 'G', exclude_id=box[0]), epoch) for box in boxes]
     tables = []
@@ -629,9 +684,9 @@ def get_nearby_stars(gaia_ids, ra, dec, radius, use_local_db=True):
         some = boxes[start:start + BOXES_PER_QUERY]
         stars = _move_to_epoch(_query_archive_boxes([(*box[1:], box[3]) for box in some], 'G'), epoch)
         positions = [np.asarray(stars[name], dtype=float) for name in ('ra', 'dec')]
-        for gaia_id, box_ra, box_dec, size in some:
+        for source_id, box_ra, box_dec, size in some:
             close = np.hypot(*sky_to_offset(*positions, box_ra, box_dec)) <= np.hypot(size, size)
-            tables.append(stars[close & (np.asarray(stars['source_id']) != int(gaia_id))])
+            tables.append(stars[close & (np.asarray(stars['source_id']) != int(source_id))])
     return tables
 
 

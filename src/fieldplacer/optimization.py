@@ -13,10 +13,10 @@ from .comparison_star_selection import (aperture_on_detector, calculate_expansio
                                        select_comparison_stars, stars_in_magnitude_range)
 from .coordinate_utils import (UnreachablePositionError, create_wcs, pixel_offset_to_sky, pixel_to_sky,
                               propagate_to_now, sky_to_pixel)
-from .gaia_queries import get_field_jmag, get_target_properties
+from .gaia_queries import catalogue_name, get_field_jmag, get_target_properties
 from .precision_models import prepare_model
 from .paths import short_path
-from .utils import create_run_directory, file_name, output_suffix, target_name, to_float
+from .utils import create_run_directory, file_name, gaia_release, output_suffix, target_name, to_float
 
 # Number of grid positions each worker tests at a time
 POSITIONS_PER_BATCH = 500
@@ -100,7 +100,7 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
     Find optimal detector position for target star to maximize photometric precision.
 
     Args:
-        gaia_id: Gaia DR2 source_id of target star
+        gaia_id: Gaia source_id of target star
         config: Configuration dictionary
         bad_pixel_map: 2D boolean array where True = bad pixel (passed in, not loaded)
         save_precision_map: If True, save 2D precision map as FITS file
@@ -164,7 +164,7 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
 
     # Filter comparison stars by magnitude (relative to target)
     logger.info(f"Magnitude limits: target {band}={target_mag:.3f}, range=[{brightest:.3f},{faintest:.3f}]")
-    comp_stars = stars_in_magnitude_range(field_stars, gaia_id, target_mag, config)
+    comp_stars = stars_in_magnitude_range(field_stars, target_mag, config)
 
     logger.info(f"Potential comparison stars in magnitude range: {len(comp_stars)}")
 
@@ -343,6 +343,7 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
         hdu = fits.PrimaryHDU(precision_map)
         hdu.header['BUNIT'] = model.score_unit
         hdu.header['GAIA_ID'] = str(gaia_id)
+        hdu.header['GAIA_DR'] = (gaia_release(gaia_id, config), 'Gaia release that this ID is from')
         if target_name(gaia_id, config):
             # Only ASCII is allowed here
             hdu.header['OBJECT'] = target_name(gaia_id, config).encode('ascii', 'replace').decode()
@@ -416,6 +417,7 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
         'target_mag': float(target_mag),
         'band': band,
         'precision_model': model.name,
+        'catalogue': catalogue_name(config.get('use_local_db', True)),
         'blended_stars': blended,
         'blended_light': total_light(blended),
         'comparison_star_ids': [int(star) for star in comp_stars['source_id'][best_result['selected_stars']]],

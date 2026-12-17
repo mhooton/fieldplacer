@@ -13,7 +13,7 @@ pip install "fieldplacer[image]"
 fieldplacer setup mycamera --fits image.fits
 ```
 
-Then find the best position for a target, from its name or Gaia DR2 ID:
+Then find the best position for a target, from its name or Gaia ID:
 
 ```bash
 fieldplacer --instrument mycamera --target TRAPPIST-1 --optimize --save --viz

@@ -36,7 +36,7 @@ SIMBAD_SITES = {
 NASA_LOOKUP = 'https://exoplanetarchive.ipac.caltech.edu/cgi-bin/Lookup/nph-aliaslookup.py'
 TIMEOUT = 10, 45  # seconds to connect, and to wait for an answer
 NAMES_PER_QUERY = 200
-COLUMNS = ('name', 'gaia_dr2_id', 'matched', 'source', 'date')
+COLUMNS = ('name', 'gaia_id', 'matched', 'source', 'date')
 
 PLANETS = ('Pl', 'Pl?')  # SIMBAD's codes for types of object
 PAIR = '**'
@@ -46,17 +46,23 @@ PAIR = '**'
 class Found:
     """What a name turned out to be. Either gaia_id or problem is given."""
     asked: str
-    gaia_id: int = None  # Gaia DR2
+    gaia_id: int = None
     matched: str = ''  # what the source calls the star
     source: str = ''
     g_mag: float = None
     problem: str = ''
     certain: bool = True  # if there is a problem, whether it would be the same elsewhere
+    release: int = 2  # of Gaia that gaia_id is from
 
     @property
     def name(self):
         """The name that the user gave, or None if it was a Gaia ID."""
         return None if read_gaia_id(self.asked) is not None else self.asked
+
+    @property
+    def full_id(self):
+        """The Gaia ID with its release, such as 'Gaia DR2 2635476908753563008'."""
+        return f"Gaia DR{self.release} {self.gaia_id}"
 
     def describe(self):
         """Say which star this is, so that a mistake is easy to spot."""
@@ -64,36 +70,39 @@ class Found:
             return self.problem
         brightness = '' if self.g_mag is None else f', G={self.g_mag:.1f}'
         where = ' in '.join(filter(None, [self.matched, self.source]))
-        return f"{self.asked}: Gaia DR2 {self.gaia_id}{brightness}{f' ({where})' if where else ''}"
+        return f"{self.asked}: {self.full_id}{brightness}{f' ({where})' if where else ''}"
 
 
 class Unavailable(Exception):
     """A service did not answer."""
 
 
-def find_stars(names):
+def find_stars(names, use_local_db=True):
     """
-    Find the Gaia DR2 IDs of stars.
+    Find the Gaia IDs of stars.
 
     Args:
-        names: Names, or Gaia DR2 IDs, which are returned as they are
+        names: Names or Gaia IDs
+        use_local_db: Whether the IDs are for a local database, which has DR3 IDs too, rather than the online archive,
+                      which is only searched by DR2 ID
 
     Returns:
-        List of Found, in the same order
+        List of Found, in the same order. They have DR2 IDs, except for stars that only have another, and those whose
+        DR3 or DR4 ID was given. If use_local_db is False, all of them have DR2 IDs.
     """
     names = [' '.join(str(name).split()) for name in names]
     found, saved = {}, None
     for name in dict.fromkeys(names):
         gaia_id = read_gaia_id(name)
         if gaia_id is not None:
-            found[name] = Found(name, gaia_id)
+            found[name] = Found(name, gaia_id[0], release=gaia_id[1])
             continue
         saved = load_names() if saved is None else saved
         if _key(name) in saved:
             found[name] = saved[_key(name)]
             found[name].asked = name
 
-    unknown = [name for name in dict.fromkeys(names) if name not in found]
+    unknown, answers = [name for name in dict.fromkeys(names) if name not in found], {}
     if unknown:
         logger.info(f"Looking up {unknown[0] if len(unknown) == 1 else f'{len(unknown)} names'}...")
         answers = _ask_simbad(unknown)
@@ -103,16 +112,23 @@ def find_stars(names):
                 if answer.gaia_id is not None or answer.certain:
                     answers[name] = answer
                 else:
-                    answers[name].problem += answer.problem + ". Check how it is written, or give its Gaia DR2 ID"
-        save_names([answer for answer in answers.values() if answer.gaia_id is not None])
+                    answers[name].problem += answer.problem + ". Check how it is written, or give its Gaia ID"
         found.update(answers)
+    if not use_local_db:
+        _change_to_dr2(found.values())
+    save_names([answer for answer in answers.values() if answer.gaia_id is not None])
     return [found[name] for name in names]
 
 
 def read_gaia_id(text):
-    """Get a Gaia DR2 ID from text that is only a number, or 'Gaia DR2' and a number. None if it is neither."""
-    match = re.fullmatch(r'(?:gaia\s*dr2\s*)?(\d+)', str(text).strip(), re.IGNORECASE)
-    return int(match[1]) if match else None
+    """
+    Read a Gaia ID, such as 'Gaia DR3 2635476908753563008'. Without a release, it is from DR2.
+
+    Returns:
+        (ID, number of the release), or None if the text is something else
+    """
+    match = re.fullmatch(r'(?:gaia\s*dr([234])\s*)?(\d+)', str(text).strip(), re.IGNORECASE)
+    return (int(match[2]), int(match[1] or 2)) if match else None
 
 
 # --- Names saved on this computer ---
@@ -139,13 +155,15 @@ def load_names():
         return saved
     with open(path, newline='', encoding='utf-8') as file:
         for number, row in enumerate(csv.DictReader(file), 2):
-            name, gaia_id = (row.get('name') or '').strip(), read_gaia_id(row.get('gaia_dr2_id') or '')
+            name = (row.get('name') or '').strip()
+            gaia_id = read_gaia_id(row.get('gaia_id') or row.get('gaia_dr2_id') or '')  # its name in version 0.2.0
             if not name or gaia_id is None:
-                logger.warning(f"WARNING: line {number} of {path} was ignored, as it needs a name and a Gaia DR2 ID")
+                logger.warning(f"WARNING: line {number} of {path} was ignored, as it needs a name and a Gaia ID")
                 continue
             source = row.get('source') or 'your own name'
-            saved[_key(name)] = Found(name, gaia_id, row.get('matched') or '',
-                                      f"{source}, saved {row['date']}" if row.get('date') else source)
+            saved[_key(name)] = Found(name, gaia_id[0], row.get('matched') or '',
+                                      f"{source}, saved {row['date']}" if row.get('date') else source,
+                                      release=gaia_id[1])
     return saved
 
 
@@ -153,10 +171,13 @@ def use_names(stars, config):
     """
     Put the names that the user gave in the configuration, so that results and pictures are labelled with them.
 
+    The releases of Gaia that the IDs are from are put there too, to look the stars up with.
+
     Args:
         stars: List of Found
         config: Configuration dictionary
     """
+    config['target_releases'] = {star.gaia_id: star.release for star in stars if star.gaia_id is not None}
     config['target_names'] = {star.gaia_id: star.name for star in stars if star.gaia_id is not None and star.name}
 
 
@@ -172,8 +193,8 @@ def save_names(found):
             writer = csv.writer(file)
             if new:
                 writer.writerow(COLUMNS)
-            writer.writerows((star.asked, star.gaia_id, star.matched, star.source, date.today().isoformat())
-                             for star in found)
+            writer.writerows((star.asked, star.gaia_id if star.release == 2 else star.full_id, star.matched,
+                              star.source, date.today().isoformat()) for star in found)
     except OSError as error:
         logger.warning(f"The names could not be saved in {path}: {error}")
 
@@ -248,8 +269,9 @@ class _Object:
 
     def label(self):
         """Describe it as one of several to choose from."""
-        gaia_id = ', '.join(f'Gaia DR2 {gaia_id}' for gaia_id in self.ids['DR2']) or 'no Gaia DR2 ID'
-        return f"{self.name} ({gaia_id}{'' if self.g_mag is None else f', G={self.g_mag:.1f}'})"
+        gaia_ids = ', '.join(f'Gaia {release} {gaia_id}' for release in ('DR2', 'DR3') for gaia_id in self.ids[release]
+                             if release == 'DR2' or not self.ids['DR2']) or 'no Gaia ID'
+        return f"{self.name} ({gaia_ids}{'' if self.g_mag is None else f', G={self.g_mag:.1f}'})"
 
 
 def _read_objects(rows):
@@ -294,11 +316,11 @@ def _simbad_objects(names):
             answers.append(Found(name, problem=f"{name} was not found in SIMBAD", certain=False))
         elif thing.otype in PLANETS:
             stars = [star for star in hosts.get(thing.oid, []) if star.ids['DR2'] or star.ids['DR3']]
-            answers.append(_choose(name, stars, f"SIMBAD has no Gaia DR2 ID for the star that {name} orbits"))
+            answers.append(_choose(name, stars, f"SIMBAD has no Gaia ID for the star that {name} orbits"))
         else:
             stars = [star for star in parts.get(thing.oid, []) if star.otype not in PLANETS]
             answers.append(_choose(name, stars if len(stars) > 1 else [thing],
-                                   f"{name} has no Gaia DR2 ID in SIMBAD, where its type is '{thing.kind}'"))
+                                   f"{name} has no Gaia ID in SIMBAD, where its type is '{thing.kind}'"))
     return answers
 
 
@@ -317,29 +339,49 @@ def _choose(name, stars, otherwise):
     if not stars:
         return Found(name, problem=otherwise, certain=False)
     (star,) = stars
-    ids = star.ids['DR2']
-    if not ids and star.ids['DR3']:
-        ids = _dr2_ids(star.ids['DR3'])
-        if not ids:
-            return Found(name, problem=f"{name} is Gaia DR3 {star.ids['DR3'][0]}, but has no match in Gaia DR2, which "
-                                       f"fieldplacer uses to find targets")
+    release = 2 if star.ids['DR2'] else 3
+    ids = star.ids[f'DR{release}']
     if len(ids) > 1:
-        return Found(name, problem=f"{name} has more than one Gaia DR2 ID. Choose one of: {', '.join(map(str, ids))}")
+        return Found(name, problem=f"{name} has more than one Gaia DR{release} ID. Choose one of: "
+                                   f"{', '.join(f'Gaia DR{release} {gaia_id}' for gaia_id in ids)}")
     if not ids:
         return Found(name, problem=otherwise, certain=False)
-    return Found(name, ids[0], star.name, 'SIMBAD', star.g_mag)
+    return Found(name, ids[0], star.name, 'SIMBAD', star.g_mag, release=release)
 
 
-def _dr2_ids(dr3_ids):
-    """Find the Gaia DR2 IDs of stars from their DR3 IDs, with the Gaia archive's own table. Empty if there are none."""
-    from .gaia_queries import query_archive
-    try:
-        rows = query_archive(f"SELECT dr2_source_id, angular_distance FROM gaiadr3.dr2_neighbourhood WHERE dr3_source_id "
-                             f"IN ({', '.join(map(str, dr3_ids))}) ORDER BY angular_distance")
-    except Exception as error:  # the archive can fail in many ways, and the user can still give the DR2 ID
-        logger.warning(f"The Gaia archive could not be asked for a DR2 ID: {error}")
-        return []
-    return [int(rows['dr2_source_id'][0])] if len(rows) else []
+def _change_to_dr2(stars):
+    """
+    Change the DR3 IDs of stars to DR2 ones, with the Gaia archive's own table.
+
+    Args:
+        stars: Found for each star. Any with no DR2 ID are given a problem instead.
+    """
+    stars = [star for star in stars if star.gaia_id is not None and star.release != 2]
+    dr3_ids = sorted({star.gaia_id for star in stars if star.release == 3})
+    dr2_ids, failed = {}, False
+    if dr3_ids:
+        from .gaia_queries import query_archive
+        try:
+            for row in query_archive(f"SELECT dr3_source_id, dr2_source_id, angular_distance FROM "
+                                     f"gaiadr3.dr2_neighbourhood WHERE dr3_source_id IN ({', '.join(map(str, dr3_ids))}) "
+                                     f"ORDER BY angular_distance"):
+                dr2_ids.setdefault(int(row['dr3_source_id']), int(row['dr2_source_id']))
+        except Exception as error:  # the archive can fail in many ways, and the user can still give the DR2 ID
+            logger.warning(f"The Gaia archive could not be asked for DR2 IDs: {error}")
+            failed = True
+    for star in stars:
+        if star.release == 3 and star.gaia_id in dr2_ids:
+            logger.info(f"{star.full_id} is Gaia DR2 {dr2_ids[star.gaia_id]}")
+            star.gaia_id, star.release = dr2_ids[star.gaia_id], 2
+            continue
+        if star.release > 3:
+            reason = "can only be found in a local database from Gaia DR4"
+        elif failed:
+            reason = "has a DR2 ID that could not be looked up. The online archive is searched by DR2 ID"
+        else:
+            reason = "has no match in Gaia DR2. It can only be found in a local database"
+        star.problem = f"{star.full_id if star.name is None else f'{star.name} is {star.full_id}, which'} {reason}"
+        star.gaia_id = None
 
 
 # --- NASA Exoplanet Archive ---
@@ -370,10 +412,14 @@ def _ask_nasa(name):
         if len(stars) < 2:
             return nothing
         return Found(name, problem=f"{name} is more than one star. Choose one of: {'; '.join(stars)}")
-    ids = {int(alias.split()[-1]) for alias in stars[star]['alias_set']['aliases'] if alias.startswith('Gaia DR2 ')}
-    if len(ids) != 1:
-        return Found(name, problem=", or in the NASA Exoplanet Archive", certain=False)
-    return Found(name, ids.pop(), star, 'the NASA Exoplanet Archive')
+    aliases = stars[star]['alias_set']['aliases']
+    for release in 2, 3:
+        ids = {int(alias.split()[-1]) for alias in aliases if alias.startswith(f'Gaia DR{release} ')}
+        if len(ids) == 1:
+            return Found(name, ids.pop(), star, 'the NASA Exoplanet Archive', release=release)
+        if ids:
+            break
+    return Found(name, problem=", or in the NASA Exoplanet Archive", certain=False)
 
 
 def _headers():
@@ -392,6 +438,7 @@ def main(argv=None):
 Examples:
   fieldplacer name GJ 1214
   fieldplacer name "my favourite star" 4393265392167891712
+  fieldplacer name "my other star" Gaia DR3 3864972938605115520
 
 Names are saved in {names_file()}, which you can also edit.
         """)
@@ -400,14 +447,16 @@ Names are saved in {names_file()}, which you can also edit.
     args = parser.parse_args(argv)
     logging.basicConfig(level=logging.DEBUG if args.verbosity == 2 else logging.INFO, format='%(message)s')
 
-    words = ' '.join(args.words).split()
-    # A long number after a name can only be a Gaia ID, unless the name is 'Gaia DR3' or similar
-    if len(words) > 1 and re.fullmatch(r'\d{9,}', words[-1]) and words[0].casefold() != 'gaia':
-        star = Found(' '.join(words[:-1]), int(words[-1]), source='your own name')
+    words = ' '.join(' '.join(args.words).split())
+    # A long number after a name can only be a Gaia ID
+    match = re.fullmatch(r'(?!gaia\b)(.+?) ((?:gaia ?dr[234] )?\d{9,})', words, re.IGNORECASE)
+    if match:
+        gaia_id, release = read_gaia_id(match[2])
+        star = Found(match[1], gaia_id, source='your own name', release=release)
         save_names([star])
-        print(f"Saved {star.asked} as Gaia DR2 {star.gaia_id} in {names_file()}")
+        print(f"Saved {star.asked} as {star.full_id} in {names_file()}")
         return
-    (star,) = find_stars([' '.join(words)])
+    (star,) = find_stars([words])
     if star.problem:
         parser.error(star.problem)
     print(star.describe())
