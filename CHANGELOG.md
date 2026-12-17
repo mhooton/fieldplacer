@@ -2,7 +2,7 @@
 
 ## 0.2.0
 
-Not released yet.
+Released on 17 December 2026.
 
 - Takes the names of stars and planets, as well as Gaia DR2 IDs. Results and pictures are labelled
   with the names you give. `fieldplacer name` shows which star a name means, or saves one of your own.
