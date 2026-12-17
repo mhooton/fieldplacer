@@ -36,19 +36,45 @@ def labelled(name, config=None):
     return f"{name}_{label}" if label else name
 
 
+class GaiaID(int):
+    """
+    A Gaia ID that knows which release it is from.
+
+    The same number can be a different star in another release, so IDs are only equal if their releases are too. A plain
+    number is a DR2 ID.
+    """
+    def __new__(cls, number, release=None):
+        new = super().__new__(cls, number)
+        new.release = release or getattr(number, 'release', 2)
+        return new
+
+    def __getnewargs__(self):  # to send it to other processes
+        return int(self), self.release
+
+    def __eq__(self, other):
+        same = super().__eq__(other)
+        return same and self.release == getattr(other, 'release', 2) if same is not NotImplemented else same
+
+    def __ne__(self, other):
+        return not self == other
+
+    def __hash__(self):
+        return hash(int(self))
+
+    @property
+    def full(self):
+        """The ID with its release, such as 'Gaia DR2 2635476908753563008'."""
+        return f"Gaia DR{self.release} {self}"
+
+
 def target_name(gaia_id, config=None):
     """Get the name that the user gave for a target, or None if they gave its Gaia ID."""
-    return (config or {}).get('target_names', {}).get(int(gaia_id))
-
-
-def gaia_release(gaia_id, config=None):
-    """Get the number of the Gaia release that a target's ID is from. It is DR2 unless the user said otherwise."""
-    return (config or {}).get('target_releases', {}).get(int(gaia_id), 2)
+    return (config or {}).get('target_names', {}).get(GaiaID(gaia_id))
 
 
 def describe_target(gaia_id, config=None):
     """Get what to call a target in messages and the titles of pictures."""
-    name, full_id = target_name(gaia_id, config), f"Gaia DR{gaia_release(gaia_id, config)} {gaia_id}"
+    name, full_id = target_name(gaia_id, config), GaiaID(gaia_id).full
     return f"{name} ({full_id})" if name else full_id
 
 
@@ -59,7 +85,8 @@ def safe_name(name):
 
 def file_name(gaia_id, config=None):
     """Get what to call a target in the names of files and folders: its name, or else its Gaia ID."""
-    return safe_name(target_name(gaia_id, config) or gaia_id)
+    gaia_id = GaiaID(gaia_id)
+    return safe_name(target_name(gaia_id, config) or (gaia_id if gaia_id.release == 2 else gaia_id.full))
 
 
 def output_suffix(config):

@@ -16,7 +16,7 @@ from .coordinate_utils import (UnreachablePositionError, create_wcs, pixel_offse
 from .gaia_queries import catalogue_name, get_field_jmag, get_target_properties
 from .precision_models import prepare_model
 from .paths import short_path
-from .utils import create_run_directory, file_name, gaia_release, output_suffix, target_name, to_float
+from .utils import GaiaID, create_run_directory, file_name, output_suffix, target_name, to_float
 
 # Number of grid positions each worker tests at a time
 POSITIONS_PER_BATCH = 500
@@ -343,7 +343,7 @@ def optimize_target_position(gaia_id, config, bad_pixel_map, save_precision_map=
         hdu = fits.PrimaryHDU(precision_map)
         hdu.header['BUNIT'] = model.score_unit
         hdu.header['GAIA_ID'] = str(gaia_id)
-        hdu.header['GAIA_DR'] = (gaia_release(gaia_id, config), 'Gaia release that this ID is from')
+        hdu.header['GAIA_DR'] = (GaiaID(gaia_id).release, 'Gaia release that this ID is from')
         if target_name(gaia_id, config):
             # Only ASCII is allowed here
             hdu.header['OBJECT'] = target_name(gaia_id, config).encode('ascii', 'replace').decode()

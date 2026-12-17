@@ -24,6 +24,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_fieldplacer import HEIGHT, TARGET, WIDTH, FieldplacerTestCase
 
 from fieldplacer import cli, gaia_queries, names, predict_target_precision, target_lists, utils
+from fieldplacer.utils import GaiaID
 
 TRAPPIST, G139, WOLF = 2635476908753563008, 4393265392167891712, 3864972938605115520
 
@@ -131,7 +132,8 @@ class TestFindingNames(NamesTestCase):
     def test_gaia_ids_need_no_lookup(self):
         self.assertEqual([star.gaia_id for star in self.find('111', 'Gaia DR2 5', 'gaia dr2 6')], [111, 5, 6])
         self.assertEqual(self.services.asked, [])
-        for text, expected in (('5', (5, 2)), ('gaia dr3 5', (5, 3)), ('Gaia DR4 5', (5, 4)), ('GaiaDR3 5', (5, 3)),
+        for text, expected in (('5', GaiaID(5)), ('gaia dr3 5', GaiaID(5, 3)), ('Gaia DR4 5', GaiaID(5, 4)),
+                               ('GaiaDR3 5', GaiaID(5, 3)), ('Gaia EDR3 5', GaiaID(5, 3)), ('Gaia EDR2 5', None),
                                ('GJ 5', None), ('Gaia DR1 5', None), ('Gaia 5', None), ('', None)):
             self.assertEqual(names.read_gaia_id(text), expected, text)
 
@@ -166,7 +168,7 @@ class TestFindingNames(NamesTestCase):
             self.assertEqual(star.describe(), f'Wolf 359: Gaia DR3 {WOLF}, G=11.0 (Wolf 359 in SIMBAD)')
             self.services.asked.clear()
             (star,) = self.find('wolf359')
-            self.assertEqual((star.gaia_id, star.release, self.services.asked), (WOLF, 3, []))
+            self.assertEqual((star.gaia_id, self.services.asked), (GaiaID(WOLF, 3), []))
             archive.assert_not_called()
 
     def test_the_archive_needs_dr2_ids(self):
@@ -177,26 +179,43 @@ class TestFindingNames(NamesTestCase):
 
         table = Table({'dr3_source_id': [WOLF, 5, WOLF], 'dr2_source_id': [7, 6, 8], 'angular_distance': [0.1, 0.2, 5.0]})
         stars, archive = find(table, 'Wolf 359', 'Gaia DR3 5', 'Gaia DR2 9', 'GJ 1214')
-        self.assertEqual([(star.gaia_id, star.release) for star in stars], [(7, 2), (6, 2), (9, 2), (G139, 2)])
+        self.assertEqual([star.gaia_id for star in stars], [GaiaID(7), GaiaID(6), GaiaID(9), GaiaID(G139)])
         self.assertIn(f'dr3_source_id IN (5, {WOLF})', archive.call_args[0][0])
         # A name is saved with the ID that was found, so the archive is not asked again
         (star,) = names.find_stars(['Wolf 359'], use_local_db=False)
-        self.assertEqual((star.gaia_id, star.release), (7, 2))
+        self.assertEqual(star.gaia_id, GaiaID(7))
 
         (star, other), _ = find(table[:0], 'Wolf 359', 'Gaia DR4 5')
-        self.assertEqual(star.problem, f'Wolf 359 is Gaia DR3 {WOLF}, which has no match in Gaia DR2. It can only be '
-                                       f'found in a local database')
+        self.assertEqual(star.problem, f'Wolf 359 is Gaia DR3 {WOLF}, which has no match in Gaia DR2. If the ID is '
+                                       f'right, the star can only be found in a local database')
         self.assertEqual(other.problem, 'Gaia DR4 5 can only be found in a local database from Gaia DR4')
         self.assertEqual((star.gaia_id, other.gaia_id), (None, None))
         (star,), _ = find(ConnectionError('offline'), 'Gaia DR3 5')
-        self.assertIn('could not be looked up', star.problem)
+        self.assertIn('could not be matched to a DR2 ID', star.problem)
+
+    def test_neighbour_in_dr2_is_not_the_star(self):
+        # DR2 star 7 is near both, but it is DR3 star 5. DR2 did not have DR3 star 6.
+        table = Table({'dr3_source_id': [5, 6], 'dr2_source_id': [7, 7], 'angular_distance': [9.4, 612.4]})
+        with mock.patch.object(gaia_queries, 'query_archive', return_value=table):
+            star, other = names.find_stars(['Gaia DR3 5', 'Gaia DR3 6'], use_local_db=False)
+        self.assertEqual(star.gaia_id, GaiaID(7))
+        self.assertEqual((other.gaia_id, other.problem), (None, 'Gaia DR3 6 has no match in Gaia DR2. If the ID is right, '
+                                                                'the star can only be found in a local database'))
+
+    def test_numbers_that_are_too_large(self):
+        names.save_names([names.Found('my star', GaiaID(10 ** 19))])
+        for asked, message in (('26354769087535630080', '^26354769087535630080 is too large to be a Gaia ID'),
+                               ('my star', 'my star is saved as 10000000000000000000, which is too large')):
+            (star,) = self.find(asked)
+            self.assertIsNone(star.gaia_id)
+            self.assertRegex(star.problem, message)
 
     def test_nasa_knows_other_names(self):
         star, planet, pair = self.find('SPECULOOS-2', 'TOI-4306.01', 'Kepler Pair')
         for found in star, planet:
             self.assertEqual((found.gaia_id, found.matched), (4886243456388510720, 'LP 890-9'))
         self.assertIn('(LP 890-9 in the NASA Exoplanet Archive)', star.describe())
-        self.assertEqual([(found.gaia_id, found.release) for found in self.find('New Star')], [(9, 3)])
+        self.assertEqual(self.find('New Star')[0].gaia_id, GaiaID(9, 3))
         self.assertEqual(pair.problem, 'Kepler Pair is more than one star. Choose one of: Kepler Pair A; Kepler Pair B')
 
 
@@ -270,7 +289,14 @@ class TestSavedNames(NamesTestCase):
         names.names_file().parent.mkdir(parents=True, exist_ok=True)
         names.names_file().write_text('name,gaia_dr2_id,matched,source,date\nold star,12,x,SIMBAD,2026-12-17\n')
         self.main('new star', f'Gaia DR3 {WOLF}')
-        self.assertEqual([(star.gaia_id, star.release) for star in self.find('old star', 'new star')], [(12, 2), (WOLF, 3)])
+        self.assertEqual([star.gaia_id for star in self.find('old star', 'new star')], [GaiaID(12), GaiaID(WOLF, 3)])
+
+    def test_two_spellings_of_a_saved_name(self):
+        names.save_names([names.Found('My Star', GaiaID(5, 3))])
+        table = Table({'dr3_source_id': [5], 'dr2_source_id': [6], 'angular_distance': [0.1]})
+        with mock.patch.object(gaia_queries, 'query_archive', return_value=table):
+            stars = names.find_stars(['My Star', 'mystar'], use_local_db=False)
+        self.assertEqual([(star.asked, star.gaia_id, star.problem) for star in stars], [('My Star', 6, ''), ('mystar', 6, '')])
 
     def test_folder_that_cannot_be_written(self):
         names.names_file().parent.parent.mkdir(exist_ok=True)
@@ -284,6 +310,33 @@ class TestSavedNames(NamesTestCase):
         with contextlib.redirect_stderr(error), self.assertRaises(SystemExit):
             self.main('Luhman', '16')
         self.assertIn('more than one star', error.getvalue())
+
+    def test_which_numbers_are_ids_to_save(self):
+        for text, expected in ((f'my star {TRAPPIST}', GaiaID(TRAPPIST)), (f'my star Gaia EDR3 {WOLF}', GaiaID(WOLF, 3)),
+                               (f'Gaia-4 GaiaDR3 {WOLF}', GaiaID(WOLF, 3)), ('my star Gaia DR2 5', GaiaID(5))):
+            self.assertIn('Saved', self.main(*text.split()), text)
+            self.assertEqual(names.load_names()[names._key(text.split(' Gaia')[0].removesuffix(f' {TRAPPIST}'))].gaia_id, expected)
+        saved = names.names_file().read_text()
+        # These are not saved. The release of the third is not clear, and the last has a digit too many.
+        self.assertIn(f'Gaia DR3 {WOLF}', self.main('GaiaDR3', str(WOLF)))
+        self.assertIn(f'Gaia DR2 {TRAPPIST}', self.main('TIC', '278892590'))
+        for text, message in ((f'my star DR3 {WOLF}', f'Write the release.*Gaia DR3 {WOLF}'),
+                              (f'my star Gaia EDR2 {WOLF}', 'Write the release'), ('my star 26354769087535630080', 'too large')):
+            error = io.StringIO()
+            with contextlib.redirect_stderr(error), self.assertRaises(SystemExit):
+                self.main(*text.split())
+            self.assertRegex(error.getvalue(), message)
+        self.assertEqual([line for line in names.names_file().read_text().removeprefix(saved).splitlines()
+                          if not line.startswith('TIC 278892590,')], [])
+
+    def test_star_that_needs_a_local_database(self):
+        empty = Table({'dr3_source_id': [], 'dr2_source_id': [], 'angular_distance': []})
+        (self.dir / 'gaia.db').unlink()
+        error = io.StringIO()
+        with mock.patch.object(gaia_queries, 'query_archive', return_value=empty), contextlib.redirect_stderr(error), \
+                self.assertRaises(SystemExit):
+            self.main('Wolf', '359')
+        self.assertIn('the star can only be found in a local database', error.getvalue())
 
 
 class TestTargetsByName(NamesTestCase):

@@ -16,8 +16,8 @@ With a local database, fieldplacer needs no network to choose positions, unless 
 
 The rest depends on the release of Gaia that it is from:
 
-- **Gaia DR4** needs two more tables. `catalogue_info` has the columns `gaia_release` (`DR4`) and `ref_epoch`, the epoch of the positions. `older_ids` lists the stars whose ID changed, with the columns `release` (2 or 3), `old_id` and `source_id`.
-- **Gaia DR3** needs a column `dr2_source_id`, for the stars' DR2 IDs. A database with no `catalogue_info` is taken to be from DR3, with positions for 2016.0.
+- **Gaia DR4** needs two more tables. `catalogue_info` has the columns `gaia_release` (`DR4`) and `ref_epoch`, the epoch of the positions. `older_ids` lists the stars whose ID changed, with the columns `release` (2 or 3), `old_id` and `source_id`. It should also list any old ID whose star is not in the database, if its number is now another star's ID. Leave `source_id` empty for these, or fieldplacer will use the other star.
+- **Gaia DR3** needs a column `dr2_source_id`, for the stars' DR2 IDs. If two stars have the same one, fieldplacer uses the star that kept the ID, or else the brighter one, and warns you. A database with no `catalogue_info` is taken to be from DR3, with positions for 2016.0.
 
 Add an index to each table for `ra`, and for each column of IDs. Without them, finding a target can take a minute rather than a few milliseconds.
 
@@ -30,7 +30,7 @@ fieldplacer --target 2635476908753563008 --optimize
 fieldplacer --target Gaia DR3 4393265392168829056 --optimize
 ```
 
-This works on the command line, in lists of targets and in [your own names](names.md#your-own-names). Which IDs you can use depends on the catalogue:
+This works on the command line, in lists of targets and in [your own names](names.md#your-own-names). `Gaia EDR3` means the same as `Gaia DR3`. Which IDs you can use depends on the catalogue:
 
 | Catalogue | IDs |
 |---|---|

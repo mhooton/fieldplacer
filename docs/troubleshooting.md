@@ -56,6 +56,11 @@
 
 - Names you have used before still work, and so do Gaia IDs. Otherwise, try again later
 
+## "... has no match in Gaia DR2"
+
+- The online archive is searched by DR2 ID, and DR2 did not have this star. It may have seen it as one star with a close neighbour. Use a [local database](star_catalogue.md)
+- Check that the ID is from DR3. Some stars have a different ID in DR2
+
 ## "Target star not found in query results"
 
 - The Gaia ID may be incorrect, or from another release. A number alone is a DR2 ID. See [](star_catalogue.md#gaia-ids)
