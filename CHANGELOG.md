@@ -2,7 +2,7 @@
 
 ## 0.1.0
 
-Not released yet.
+Released on 17 December 2026.
 
 The first release, and the first under the name fieldplacer. Until now it was called
 goibniu and run from a copy of the repository.
