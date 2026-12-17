@@ -55,7 +55,7 @@ Creates directory: `fieldplacer_runs/{gaia_id}_{YYYYMMDD}/`
 The directory name also has any `--instrument`, `--precision` and `--rotate` options. The JSON file also has the instrument, precision model, catalogue band, target magnitude in that band, the comparison stars' Gaia IDs and any stars that put light in the target's aperture, plus the exposure time and sources of noise for `mphot`. `precision` is `null` for `ranking`.
 
 ## Several Targets in One Field
-Creates directory: `fieldplacer_runs/group_{name}_{YYYYMMDD}/`, where the name is that of the target list, or the first ID. `_absolute` is added for absolute photometry.
+Creates directory: `fieldplacer_runs/group_{name}_{YYYYMMDD}/`, where the name is that of the target list, or the first ID. `_absolute` is added for absolute photometry, and `_dither5` for a dither of 5 positions.
 
 **1. Results JSON** (`group_{name}.json`)
 - `detector_center_ra`, `detector_center_dec` - Where to point the detector center (degrees)
@@ -71,9 +71,17 @@ Creates directory: `fieldplacer_runs/group_{name}_{YYYYMMDD}/`, where the name i
   - `light_on_bad_pixels` - Estimated fraction of its light that falls on bad pixels
   - `precision`, `comparison_star_ids` - As for a single target. Not given for absolute photometry
   - `blended_stars` - Other stars that put light in its aperture
+- `dither` - Only with `--dither`:
+  - `n_clean_observations`, `n_observations` - Counting each target at each position
+  - `step_arcsec` - Smallest distance between two positions
+  - `target_followed` - The target whose pixels are shown on screen
+  - `positions` - For each position, where to point the detector center, `telescope_east_arcsec` and `telescope_north_arcsec` from the first position, and the `x`, `y` and `status` of every target
+
+With `--dither`, the detector center, `x` and `y` outside `dither` are for the first position. `n_clean` and `n_on_detector` only count targets that are clean, or on the detector, at every position. A target that is only clean at some of them has the status `partly clean`. `distance_to_hazard` is the smallest at any position, and `light_on_bad_pixels` is the largest.
 
 **2. Picture** (`group_{name}.png`)
 - Where each target falls on the detector, with its bad pixels. Targets far from the detector are not shown
+- With `--dither`, every position of each target, and a closer look at those of one target
 
 ## Batch Processing Mode
 Creates directory: `fieldplacer_runs/batch_{YYYYMMDD}/`

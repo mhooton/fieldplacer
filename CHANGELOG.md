@@ -8,6 +8,8 @@ Not released yet.
   not need comparison stars.
 - The targets in a group share an exposure time. It can suit the brightest, be fixed, or get the
   most targets to a signal-to-noise ratio that you choose.
+- Plans a dither with `--dither`, for absolute photometry. It finds the best place for every position
+  of the pattern at once, and shows how to move the telescope between them.
 - Warns if a target at the detector centre would have bad pixels in its aperture.
 
 ## 0.1.0

@@ -18,13 +18,15 @@ from pathlib import Path
 from unittest import mock
 
 import numpy as np
+from astropy import units as u
+from astropy.coordinates import SkyCoord
 from astropy.table import Table
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_fieldplacer import HEIGHT, TARGET, WIDTH, FieldplacerTestCase
 from test_instruments import InstrumentTestCase
 
-from fieldplacer import bad_pixel_handling, blends, coordinate_utils, gaia_queries, group, optimization
+from fieldplacer import bad_pixel_handling, blends, coordinate_utils, dither, gaia_queries, group, optimization
 from fieldplacer import predict_target_precision
 from fieldplacer.bad_pixel_handling import BadPixels
 from fieldplacer.comparison_star_selection import select_comparison_stars, stars_in_magnitude_range
@@ -92,7 +94,8 @@ class TestManyPointings(InstrumentTestCase):
 class TestSearch(InstrumentTestCase):
     """The detector here is 900 by 500 pixels of 0.6 arcsec, with an aperture of 5 and edges of 10 pixels."""
 
-    def search(self, east, north, weights=None, bad_pixel_map=None, exposures=None, every_time=False, **changes):
+    def search(self, east, north, weights=None, bad_pixel_map=None, exposures=None, every_time=False, pattern=None,
+               **changes):
         """Set up a search for targets at offsets in pixels from the middle of the field."""
         config = self.profile_config(**changes)
         ra, dec = coordinate_utils.offset_to_sky(np.array(east) * 0.6 / 3600, np.array(north) * 0.6 / 3600,
@@ -100,7 +103,7 @@ class TestSearch(InstrumentTestCase):
         if bad_pixel_map is None:
             bad_pixel_map = np.zeros((500, 900), bool)
         return group.Search(ra, dec, np.ones(len(ra)) if weights is None else weights,
-                            exposures or no_noise(len(ra)), config, bad_pixel_map, every_time)
+                            exposures or no_noise(len(ra)), config, bad_pixel_map, every_time, pattern)
 
     def outcome(self, search, x, y):
         """Count the targets that are clean, and on the detector, at one pointing. Uses only the simpler code."""
@@ -128,6 +131,32 @@ class TestSearch(InstrumentTestCase):
             x, y, _ = search.most_targets(*grid)
             self.assertEqual(sorted(zip(x, y)), sorted(expected))
 
+    def test_finds_every_best_place_for_a_dither(self):
+        rng = np.random.default_rng(10)
+        pattern = np.array([[0, 0], [60, -20], [-35, 80]])
+        for trial in range(3):
+            n = int(rng.integers(1, 6))
+            search = self.search(rng.uniform(-500, 500, n), rng.uniform(-300, 300, n), rng.integers(1, 4, n),
+                                 rng.random((500, 900)) < 0.004, pattern=pattern, optimization__grid_spacing_pixels=40)
+            grid = search.grid()
+            outcomes = [tuple(np.round(np.sum([self.outcome(search, x + dx, y + dy) for dx, dy in pattern], axis=0), 6))
+                        for x, y in zip(*grid)]
+            expected = [(x, y) for x, y, outcome in zip(*grid, outcomes) if outcome == max(outcomes)]
+            x, y, _ = search.most_targets(*grid)
+            self.assertEqual(sorted(zip(x, y)), sorted(expected))
+
+    def test_dithers_of_wide_groups_can_be_searched_quickly(self):
+        rng = np.random.default_rng(11)
+        search = self.search(rng.uniform(-1500, 1500, 12), rng.uniform(-1000, 1000, 12), None,
+                             rng.random((500, 900)) < 0.001, pattern=[[0, 0], [90, 30], [40, 120]],
+                             optimization__grid_spacing_pixels=9)
+        everything = search.grid()
+        with mock.patch.object(group, 'MANY_POINTINGS', 100):
+            fewer = search.grid()
+        self.assertLess(len(fewer[0]), len(everything[0]) / 2)
+        self.assertEqual(sorted(zip(*search.most_targets(*fewer)[:2])),
+                         sorted(zip(*search.most_targets(*everything)[:2])))
+
     def test_wide_groups_can_be_searched_quickly(self):
         # Leaving out blocks of pointings must not lose any of the best
         rng = np.random.default_rng(9)
@@ -153,7 +182,7 @@ class TestSearch(InstrumentTestCase):
         bad_pixel_map[:, :450] = True
         search = self.search([-300, 300], [0, 0], bad_pixel_map=bad_pixel_map, optimization__grid_spacing_pixels=20)
         x, y, _ = search.most_targets(*search.grid())
-        _, _, px, py, on = next(search.chunks(x, y))
+        _, px, py, on = next(search.chunks(x, y))
         self.assertTrue(on.all())
         self.assertEqual(search.clean(px, py, on).sum(axis=1).tolist(), [1] * len(x))
 
@@ -162,7 +191,7 @@ class TestSearch(InstrumentTestCase):
         east, north = [-600, -590, -580, 600], [0, 30, 0, 0]
         for weights, expected in (([1, 1, 1, 2], [True, True, True, False]), ([1, 1, 1, 4], [False] * 3 + [True])):
             search = self.search(east, north, weights)
-            _, _, _, _, on = next(search.chunks(*search.most_targets(*search.grid())[:2]))
+            _, _, _, on = next(search.chunks(*search.most_targets(*search.grid())[:2]))
             self.assertTrue((on == expected).all())
 
     def test_targets_too_far_apart(self):
@@ -173,7 +202,7 @@ class TestSearch(InstrumentTestCase):
         with mock.patch.object(type(self), 'ra', 0.0):
             search = self.search([-100, 100], [0, 0])
         self.assertLess(abs((search.middle_ra + 180) % 360 - 180), 1e-6)
-        _, _, _, _, on = next(search.chunks(*search.most_targets(*search.grid())[:2]))
+        _, _, _, on = next(search.chunks(*search.most_targets(*search.grid())[:2]))
         self.assertTrue(on.all())
 
 
@@ -244,7 +273,7 @@ class TestComparisonStarsOfGroups(FieldplacerTestCase):
 
         x, y = rng.uniform(300, 700, 40), rng.uniform(300, 900, 40)
         centers = search.centers(x, y)
-        px, py = search.pixels(centers)
+        px, py = search.pixels(x, y)
         compared = 0
         for time in (0, len(exposures.times) - 1):
             number, score, chosen = comparisons.choose(centers, time, px, py)
@@ -265,7 +294,7 @@ class TestComparisonStarsOfGroups(FieldplacerTestCase):
         self.assertGreater(compared, 300)
 
 
-class TestGroups(FieldplacerTestCase):
+class GroupTestCase(FieldplacerTestCase):
 
     def setUp(self):
         super().setUp()
@@ -281,6 +310,17 @@ class TestGroups(FieldplacerTestCase):
         ra, dec = coordinate_utils.propagate_to_now(gaia_queries.get_target_properties(TARGET, config))
         distance = np.hypot(*coordinate_utils.sky_to_offset(np.asarray(stars['ra']), np.asarray(stars['dec']), ra, dec))
         return [int(star) for star in stars['source_id'][np.argsort(distance)[:n]]]
+
+    def set_mags(self, mags):
+        conn = sqlite3.connect(self.dir / 'gaia.db')
+        for star, mag in mags.items():
+            for (table,) in conn.execute("SELECT name FROM sqlite_master").fetchall():
+                conn.execute(f"UPDATE '{table}' SET j_m = ?, teff_gspphot = 3500 WHERE source_id = ?", (mag, star))
+        conn.commit()
+        conn.close()
+
+
+class TestGroups(GroupTestCase):
 
     def test_one_target_matches_the_usual_search(self):
         config = self.load_config(optimization={'grid_spacing_pixels': 40})
@@ -327,14 +367,6 @@ class TestGroups(FieldplacerTestCase):
         used = {star for target in result['targets'] for star in target['comparison_star_ids']}
         self.assertTrue(used)
         self.assertFalse(used & {TARGET, *ids})
-
-    def set_mags(self, mags):
-        conn = sqlite3.connect(self.dir / 'gaia.db')
-        for star, mag in mags.items():
-            for (table,) in conn.execute("SELECT name FROM sqlite_master").fetchall():
-                conn.execute(f"UPDATE '{table}' SET j_m = ?, teff_gspphot = 3500 WHERE source_id = ?", (mag, star))
-        conn.commit()
-        conn.close()
 
     def test_exposure_time_rules(self):
         config = self.load_config()
@@ -446,6 +478,121 @@ class TestGroups(FieldplacerTestCase):
                                    (['--group', '1', 'stars.txt'], 'IDs or one file'),
                                    (['--group', 'stars.txt'], 'Target list not found'),
                                    (['--group', '5'], 'not found in local')):
+            error = io.StringIO()
+            with self.subTest(arguments), contextlib.redirect_stderr(error), self.assertRaises(SystemExit):
+                self.run_main(*arguments)
+            self.assertIn(message, error.getvalue())
+
+
+class TestDitherPatterns(InstrumentTestCase):
+
+    def test_no_shared_rows_or_columns_or_repeated_steps(self):
+        for n in range(2, 31):
+            with self.subTest(n=n):
+                dots = dither.costas_array(n)
+                self.assertEqual(dots.shape, (n, 2))
+                self.assertEqual([len(set(axis)) for axis in dots.T.tolist()], [n, n])
+                steps = {tuple(b - a) for i, a in enumerate(dots) for b in dots[i + 1:]}
+                self.assertEqual(len(steps), n * (n - 1) // 2)
+                self.assertLess(dots.max(), 1.3 * n + 2)
+
+    def test_default_step(self):
+        config = self.profile_config()  # 0.6 arcsec pixels and an aperture of 5 pixels
+        for seeing, closest in ((1.0, 11 * 2 ** 0.5), (4.0, 4 * 4 / 0.6)):
+            config['conditions']['seeing_arcsec'] = seeing
+            pattern = dither.dither_pattern(5, config)
+            self.assertEqual(pattern[0].tolist(), [0, 0])
+            self.assertAlmostEqual(dither.separations(pattern).min(), closest)
+            for axis in pattern.T:
+                # An aperture is 10 pixels across, so a bad row or column only affects one position
+                self.assertGreaterEqual(np.diff(np.sort(axis)).min(), 11 - 1e-9)
+
+    def test_chosen_step(self):
+        pattern = dither.dither_pattern(9, self.profile_config(), 30.0)
+        self.assertAlmostEqual(dither.separations(pattern).min() * 0.6, 30.0)
+        with self.assertRaisesRegex(ValueError, 'does not fit on the detector'):
+            dither.dither_pattern(9, self.profile_config(), 60.0)
+
+
+class TestDithers(GroupTestCase):
+
+    def test_positions_are_where_they_say(self):
+        config = self.load_config()
+        bad_pixel_map = np.random.default_rng(4).random(self.good.shape) < 0.002
+        ids = [TARGET, *self.field(3, config)]
+        result = self.run_quietly(dict.fromkeys(ids, 1.0), config, bad_pixel_map, absolute=True, dither=5)
+        pattern = result['dither']
+        self.assertEqual((pattern['n_positions'], pattern['n_observations'], len(pattern['positions'])), (5, 20, 5))
+        self.assertEqual((pattern['n_clean_observations'], result['n_clean']), (20, 4))
+        self.assertEqual(pattern['target_followed'], TARGET)
+        truth = self.true_target_position()
+        first = SkyCoord(result['detector_center_ra'], result['detector_center_dec'], unit='deg')
+        places = []
+        for position in pattern['positions']:
+            ra, dec = position['detector_center_ra'], position['detector_center_dec']
+            wcs = coordinate_utils.create_wcs(ra, dec, WIDTH / 2, HEIGHT / 2, config)
+            x, y = coordinate_utils.sky_to_pixel(truth.ra.deg, truth.dec.deg, wcs)
+            target = position['targets'][0]
+            np.testing.assert_allclose((x, y), (target['x'], target['y']), atol=0.05)
+            self.assertFalse(bad_pixel_handling.aperture_contains_bad_pixels(
+                target['x'], target['y'], config['aperture']['radius_pixels'], bad_pixel_map))
+            # An observer who offsets the telescope from the first position gets to the same place
+            moved = first.spherical_offsets_by(position['telescope_east_arcsec'] * u.arcsec,
+                                               position['telescope_north_arcsec'] * u.arcsec)
+            self.assertLess(moved.separation(SkyCoord(ra, dec, unit='deg')).arcsec, 0.05)
+            places.append((target['x'], target['y']))
+        self.assertAlmostEqual(pattern['step_arcsec'], dither.separations(np.array(places)).min()
+                               * config['detector']['pixel_scale_arcsec'], delta=0.02)
+        self.assertEqual(result['targets'][0]['x'], places[0][0])
+        self.assertLessEqual(result['distance_to_hazard'], result['targets'][0]['distance_to_hazard'])
+
+    def test_targets_that_are_only_clean_at_some_positions(self):
+        config = self.load_config()
+        # Bad columns are too close together for a whole dither to miss them, but one position can
+        bad_pixel_map = self.good.copy()
+        bad_pixel_map[:, ::30] = True
+        output = io.StringIO()
+        logging.disable(logging.NOTSET)
+        with self.assertLogs(group.logger, 'INFO') as logs, contextlib.redirect_stdout(output):
+            result = group.optimize_group({TARGET: 1.0}, config, bad_pixel_map, absolute=True, dither=5)
+        (star,) = result['targets']
+        clean = result['dither']['n_clean_observations']
+        self.assertTrue(0 < clean < 5)
+        self.assertEqual((star['status'], result['n_clean']), ('partly clean', 0))
+        self.assertGreater(star['light_on_bad_pixels'], 0)
+        self.assertEqual([position['targets'][0]['status'] for position in result['dither']['positions']].count('clean'),
+                         clean)
+        messages = '\n'.join(logs.output)
+        self.assertIn(f'clean at {clean} of 5 positions (bad pixels at ', messages)
+        self.assertNotIn('no target can be observed cleanly', messages)
+
+    def test_exposure_suits_every_position(self):
+        # A bright star that is on the detector at any position limits the exposure time of them all
+        config = self.load_config()
+        exposures = group.plan_exposures(MphotNoise(config), MphotNoise(config).rates(np.array([9.0, 13.0]), [3500.0] * 2))
+        search = group.Search([self.ra] * 2, [self.dec] * 2, [1, 1], exposures, config, self.good, False, [[0, 0], [20, 30]])
+        on = np.array([[False, True, True, True], [False, True, False, True], [True, True, False, True]])
+        self.assertEqual(np.nonzero(search._allowed(on))[1].tolist(), [0, 1, 0])
+
+    def test_dither_command(self):
+        config = self.load_config()
+        ids = [TARGET, *self.field(2, config)]
+        output = self.run_main('--group', *map(str, ids), '--absolute', '--dither', '4', '--dither-step', '8', '--save',
+                               '--viz', '--verbosity', '0')
+        self.assertIn('for the first of 4 positions', output)
+        folder = f'group_{TARGET}_{self.today}_absolute_dither4'
+        self.assertEqual(self.files(), [f'{folder}/group_{TARGET}.json', f'{folder}/group_{TARGET}.png'])
+        result = json.loads((self.runs / folder / f'group_{TARGET}.json').read_text())
+        self.assertEqual((len(result['dither']['positions']), result['dither']['step_arcsec']), (4, 8.0))
+
+    def test_dither_options_that_do_not_work_together(self):
+        for arguments, message in ((['--group', '1', '--dither', '5'], '--dither needs --absolute'),
+                                   (['--group', '1', '--absolute', '--dither', '1'], 'at least 2 positions'),
+                                   (['--group', '1', '--absolute', '--dither-step', '5'], '--dither-step needs --dither'),
+                                   (['--group', '1', '--absolute', '--dither', '5', '--dither-step', '0'], 'greater than 0'),
+                                   (['--target', '1', '--dither', '5'], '--dither needs --group'),
+                                   (['--target', '1', '--dither-step', '5'], '--dither-step needs --group'),
+                                   (['--group', str(TARGET), '--absolute', '--dither', '300'], 'does not fit')):
             error = io.StringIO()
             with self.subTest(arguments), contextlib.redirect_stderr(error), self.assertRaises(SystemExit):
                 self.run_main(*arguments)

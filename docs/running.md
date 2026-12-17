@@ -21,6 +21,9 @@ fieldplacer --group cluster.txt --save --viz
 
 # Absolute photometry, with the exposure time that gets the most targets to an SNR of 400
 fieldplacer --group cluster.txt --absolute --exposure most --snr 400 --save --viz
+
+# The same, moving the telescope between 5 positions
+fieldplacer --group cluster.txt --absolute --exposure most --snr 400 --dither 5 --save --viz
 ```
 
 See [](groups.md).
@@ -62,6 +65,8 @@ Sp0000-0533  00003477-0533070 2443091236074493824  0.1449558  -5.5520516 ...
 - `--absolute` - Absolute photometry, without comparison stars
 - `--exposure {brightest,most,SECONDS}` - How to set the exposure time that the targets share
 - `--snr SNR` - Only count targets that reach this signal-to-noise ratio
+- `--dither N` - Move the telescope between this many positions. Needs `--absolute`
+- `--dither-step ARCSEC` - Smallest distance between two of them
 
 `--optimize` is not needed with `--group`. `--centered` and `--map` do not work with it.
 

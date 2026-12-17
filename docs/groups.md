@@ -70,9 +70,44 @@ The SNR is for the target alone, over the time set by `exposure.bin_minutes` in 
 
 Exposure times need the `mphot` [precision model](precision.md). With `ranking`, only the positions of the stars matter.
 
+## Dithering
+
+Moving the telescope between exposures, so that each star falls on different pixels, averages over errors in the flat field and lets you measure the sky from the images themselves. Give the number of positions with `--dither`:
+
+```bash
+fieldplacer --group m67.txt --absolute --dither 5 --save --viz
+```
+
+Fieldplacer makes a pattern, then finds the best place for all of it at once. The [rules above](#how-the-pointing-is-chosen) then count each target at each position, so a target that is clean at four of five positions counts as four.
+
+![The SPIRIT detector, with ten stars in M67 at each of five positions. Eight are clean at every position, and two are off the edge. A closer look at one star shows its five apertures, numbered in order, with none in the same row or column.](images/dither.png)
+
+It shows where to point the detector center at each position, how far that is from the first, the pixel that the first target falls on, and how many targets are clean:
+
+| | RA (deg) | Dec (deg) | East (arcsec) | North (arcsec) | X | Y | Clean |
+|---|---|---|---|---|---|---|---|
+| 1 | 132.808995 | 11.814807 | 0.0 | 0.0 | 104.4 | 810.9 | 8 |
+| 2 | 132.810148 | 11.813702 | 4.1 | -4.0 | 117.4 | 797.9 | 8 |
+| 3 | 132.811239 | 11.818176 | 7.9 | 12.1 | 130.4 | 849.9 | 8 |
+| 4 | 132.812405 | 11.815955 | 12.0 | 4.1 | 143.4 | 823.9 | 8 |
+| 5 | 132.813533 | 11.817081 | 16.0 | 8.2 | 156.4 | 836.9 | 8 |
+
+**The pattern** is irregular on purpose. No two positions share a row or column of the detector, in case a whole one is bad, and no two steps are the same, so that every pair of positions compares different pixels. This is a [Costas array](https://en.wikipedia.org/wiki/Costas_array). [Arendt et al. (2000)](https://arxiv.org/abs/astro-ph/0002258) explain why repeated steps make it harder to calibrate the detector.
+
+**The step** is the smallest distance between two positions. By default, it is enough for a target's apertures not to share a row or column, and at least 4 times the width of stars (FWHM), so that each position shows the sky where a star was. Set it in arcseconds with `--dither-step`.
+
+**The number of positions** is up to you. Five or nine are common. More of them average over more pixels, but take more time to move between and cover more of the detector, so targets near the edge are lost sooner.
+
+Some things to consider:
+
+- **Use it for absolute photometry or deep images.** It needs `--absolute`, as comparison stars are not chosen for a dither. For a time series, such as a transit, it is usually better to keep the stars on the same pixels.
+- **The telescope's offsets need to be accurate.** Fieldplacer tells you how far each position can be out before a target touches a bad pixel or the edge.
+- **Move before the sky changes.** In the near-infrared, this can be within minutes.
+- **It does not choose fractions of a pixel**, which help if stars are less than about 2 pixels wide.
+
 ## What to bear in mind
 
 - **The SNR does not include calibration.** For absolute photometry, errors in the zero point and flat field often matter more than the noise.
-- **It is for one fixed pointing.** If you move the telescope between exposures (dithering), each target only spends some of its time on any bad pixel, so the exact pointing matters less.
+- **It is for one fixed pointing**, unless you use `--dither`.
 - **A saturated target can spoil its neighbours.** Fieldplacer warns you about any on the detector.
 - **Targets are never used as comparison stars** for each other.

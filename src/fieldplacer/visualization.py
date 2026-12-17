@@ -526,6 +526,8 @@ def create_group_visualization(result, config, bad_pixel_map, output_path):
     """
     Create a PNG picture of where each target in a group falls on the detector.
 
+    With a dither, it shows every position of each target, and a closer look at those of one target.
+
     Args:
         result: Dictionary returned from group.optimize_group()
         config: Configuration dictionary
@@ -537,14 +539,27 @@ def create_group_visualization(result, config, bad_pixel_map, output_path):
     padding, size = config['detector']['edge_padding_pixels'], max(width, height)
     # Show targets just off the detector, but not those so far away that the detector would look tiny
     space = 0.35 * size
-    shown = [star for star in result['targets']
-             if -space <= star['x'] <= width + space and -space <= star['y'] <= height + space]
+    dither = result.get('dither')
+
+    def near(stars):
+        return [star for star in stars
+                if -space <= star['x'] <= width + space and -space <= star['y'] <= height + space]
+
+    # Each target, or each target at each position of a dither
+    places = [target for position in dither['positions'] for target in position['targets']] if dither \
+        else result['targets']
+    shown = near(places)
     xs, ys = ([0, side, *(star[axis] for star in shown)] for axis, side in (('x', width), ('y', height)))
     margin = 0.05 * size
     limits = [(min(values) - margin, max(values) + margin) for values in (xs, ys)]
 
     shape = np.ptp(limits[0]) / np.ptp(limits[1])
-    fig, ax = plt.subplots(figsize=(8 * min(shape, 1) + 1, 8 / max(shape, 1) + 1))
+    tall, wide = 8 / max(shape, 1) + 1, 8 * min(shape, 1) + 1
+    if dither:
+        fig, (ax, closer) = plt.subplots(1, 2, figsize=(wide + 4.5, tall), width_ratios=(wide, 4.5))
+        _show_dither(closer, dither, config, bad_pixel_map)
+    else:
+        fig, ax = plt.subplots(figsize=(wide, tall))
     ax.add_patch(Rectangle((0, 0), width, height, facecolor='#f6f5f2', edgecolor=ink, linewidth=1.5))
     ax.add_patch(Rectangle((padding, padding), width - 2 * padding, height - 2 * padding, fill=False,
                            edgecolor=muted, linewidth=0.8, linestyle='--'))
@@ -562,25 +577,81 @@ def create_group_visualization(result, config, bad_pixel_map, output_path):
         handles.append(ax.scatter([], [], s=20, color='#808080', marker='s', label='bad pixels'))
     for status, (colour, marker) in TARGET_STYLES.items():
         stars = [star for star in shown if star['status'] == status]
-        n = sum(star['status'] == status for star in result['targets'])
+        n = sum(star['status'] == status for star in places)
         if n:
             label = {'clean': 'target', 'bad pixels': 'target with bad pixels'}.get(status, f'target, {status}')
-            handles.append(ax.scatter([star['x'] for star in stars], [star['y'] for star in stars], s=75, color=colour,
-                                      marker=marker, edgecolor='white', linewidth=1, zorder=4, label=f'{label} ({n})'))
-    for star in shown:
-        ax.annotate(str(star['gaia_id']), (star['x'], star['y']), (7, 5), textcoords='offset points', fontsize=7,
-                    color=ink, zorder=5, annotation_clip=False,
-                    path_effects=[patheffects.withStroke(linewidth=2.5, foreground='white')])
-
+            if dither:
+                label = label.replace('target', 'target at one position', 1)
+            handles.append(ax.scatter([star['x'] for star in stars], [star['y'] for star in stars],
+                                      s=14 if dither else 75, color=colour, marker=marker, edgecolor='white',
+                                      linewidth=0.3 if dither else 1, zorder=4, label=f'{label} ({n})'))
     ax.set(xlim=limits[0], ylim=limits[1], aspect='equal', xlabel='Detector X (pixels)', ylabel='Detector Y (pixels)')
     ax.spines[:].set_visible(False)
     ax.tick_params(colors=muted)
     title = f"{result['n_clean']} of {result['n_targets']} targets observed cleanly"
+    if dither:
+        title += f" at all {dither['n_positions']} positions"
     if result['exposure_time_s'] is not None:
         title += f", in {result['exposure_time_s']:.3g} s exposures"
-    ax.set_title(f"{title}\nDetector center: RA {result['detector_center_ra']:.5f}°, "
-                 f"Dec {result['detector_center_dec']:.5f}°", loc='left', fontsize=11, color=ink)
+    ax.set_title(f"{title}\n{'First detector' if dither else 'Detector'} center: "
+                 f"RA {result['detector_center_ra']:.5f}°, Dec {result['detector_center_dec']:.5f}°",
+                 loc='left', fontsize=11, color=ink)
     below = -0.65 / (ax.get_position().height * fig.get_figheight())  # inches, to clear the axis label
-    ax.legend(handles=handles, loc='upper center', bbox_to_anchor=(0.5, below), ncols=3, frameon=False, fontsize=9)
+    ax.legend(handles=handles, loc='upper center', bbox_to_anchor=(0.5, below), ncols=2 if dither else 3,
+              frameon=False, fontsize=9)
+    _label_targets(ax, shown, ink)
     fig.savefig(output_path, dpi=150, facecolor='white', bbox_inches='tight')
     plt.close(fig)
+
+
+def _label_targets(ax, places, colour):
+    """Label each target with its ID, beside all of its positions, where it covers the fewest others."""
+    ax.figure.canvas.draw()  # so that the sizes of labels are known
+    half = 5 * ax.figure.dpi / 72  # about the size of a marker, in the units of the picture
+    if not places:
+        return
+    middles = ax.transData.transform([(place['x'], place['y']) for place in places])
+    taken = np.hstack([middles - half, middles + half])  # left, bottom, right and top of everything drawn so far
+    for gaia_id in dict.fromkeys(place['gaia_id'] for place in sorted(places, key=lambda place: place['x'])):
+        x, y = zip(*((place['x'], place['y']) for place in places if place['gaia_id'] == gaia_id))
+        beside = 7 if len(x) == 1 else -3
+        choices = []
+        for height, up, va in ((max(y), 5, 'bottom'), (min(y), -5, 'top')):
+            for side, across, ha in ((min(x), beside, 'left'), (max(x), -beside, 'right')):
+                label = ax.annotate(str(gaia_id), (side, height), (across, up), textcoords='offset points', ha=ha,
+                                    va=va, fontsize=7, color=colour, zorder=5, annotation_clip=False,
+                                    path_effects=[patheffects.withStroke(linewidth=2.5, foreground='white')])
+                box = label.get_window_extent().extents
+                covered = ((taken[:, :2] < box[2:]) & (taken[:, 2:] > box[:2])).all(axis=1).sum()
+                # A label past the left side would cover the numbers of the axis
+                choices.append((covered + (box[0] < ax.bbox.x0), label, box))
+        best = min(range(len(choices)), key=lambda i: choices[i][0])
+        taken = np.vstack([taken, choices[best][2]])
+        for i, (_, label, _) in enumerate(choices):
+            if i != best:
+                label.remove()
+
+
+def _show_dither(ax, dither, config, bad_pixel_map):
+    """Draw the aperture of one target at each position of a dither, numbered in order, with any bad pixels."""
+    ink, muted, radius = '#1f1f1e', '#6b6a66', config['aperture']['radius_pixels']
+    places = [next(target for target in position['targets'] if target['gaia_id'] == dither['target_followed'])
+              for position in dither['positions']]
+    x, y = (np.array([place[axis] for place in places]) for axis in 'xy')
+    middle, half = [(axis.min() + axis.max()) / 2 for axis in (x, y)], max(np.ptp(x), np.ptp(y)) / 2 + 2.5 * radius
+    ax.set_facecolor('#f6f5f2')
+    ax.imshow(np.where(bad_pixel_map, 1, np.nan), origin='lower', cmap='gray', vmin=0, vmax=2,
+              interpolation='nearest', zorder=2)
+    ax.plot(x, y, color=muted, linewidth=0.8, linestyle=':', zorder=3)
+    for number, place in enumerate(places, 1):
+        colour = TARGET_STYLES[place['status']][0]
+        ax.add_patch(Circle((place['x'], place['y']), radius, facecolor='white', edgecolor=colour, linewidth=1.5,
+                            zorder=1))
+        ax.add_patch(Circle((place['x'], place['y']), radius, fill=False, edgecolor=colour, linewidth=1.5, zorder=4))
+        ax.text(place['x'], place['y'], str(number), ha='center', va='center', fontsize=9, color=ink, zorder=5,
+                path_effects=[patheffects.withStroke(linewidth=2.5, foreground='white')])
+    ax.set(xlim=(middle[0] - half, middle[0] + half), ylim=(middle[1] - half, middle[1] + half), aspect='equal',
+           xlabel='Detector X (pixels)')
+    ax.spines[:].set_color(muted)
+    ax.tick_params(colors=muted)
+    ax.set_title(f"Apertures of {dither['target_followed']}", loc='left', fontsize=11, color=ink)

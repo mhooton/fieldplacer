@@ -236,10 +236,19 @@ def _check_group_options(parser, args):
             parser.error("--exposure most also needs --snr, the signal-to-noise ratio that each target needs")
         if args.snr is not None and not 0 < args.snr < np.inf:
             parser.error("--snr must be greater than 0")
+        if args.dither is not None and args.dither < 2:
+            parser.error("--dither needs at least 2 positions")
+        if args.dither and not args.absolute:
+            parser.error("--dither needs --absolute, as comparison stars are not chosen for a dither")
+        if args.dither_step is not None and not args.dither:
+            parser.error("--dither-step needs --dither, the number of positions")
+        if args.dither_step is not None and not 0 < args.dither_step < np.inf:
+            parser.error("--dither-step must be greater than 0")
     else:
-        unused = [name for name in ('absolute', 'exposure', 'snr') if getattr(args, name) not in (None, False)]
+        unused = [name for name in ('absolute', 'exposure', 'snr', 'dither', 'dither_step')
+                  if getattr(args, name) not in (None, False)]
         if unused:
-            parser.error(f"--{unused[0]} needs --group, which can also be used for a single target")
+            parser.error(f"--{unused[0].replace('_', '-')} needs --group, which can also be used for a single target")
 
 
 def main(argv=None):
@@ -298,6 +307,13 @@ Examples:
     group_options.add_argument('--snr', type=float, default=None, metavar='SNR',
                                help="Only count targets that reach this signal-to-noise ratio in the profile's "
                                     'exposure.bin_minutes (10 minutes, unless you changed it)')
+    group_options.add_argument('--dither', type=int, default=None, metavar='N',
+                               help='Move the telescope between this many positions, so that no target stays on the '
+                                    'same pixels. Finds the best place for the whole pattern. Needs --absolute')
+    group_options.add_argument('--dither-step', type=float, default=None, metavar='ARCSEC',
+                               help='Smallest distance between two positions of the dither. Default: enough for a '
+                                    "target's apertures not to share a row or column, and at least 4 times the width "
+                                    'of stars')
 
     # Output verbosity
     parser.add_argument('--verbosity', type=int, choices=[0, 1, 2], default=None,
@@ -374,15 +390,18 @@ Examples:
     # Several targets at once
     if args.group:
         if args.absolute:
-            config['run_label'] = '_'.join(filter(None, [config['run_label'], 'absolute']))
+            config['run_label'] = '_'.join(filter(None, [
+                config['run_label'], 'absolute', args.dither and f'dither{args.dither}']))
         try:
             result = run_group(args.group, config, bad_pixel_map, absolute=args.absolute, exposure=args.exposure,
-                               snr_needed=args.snr, save_results=args.save, create_viz=args.viz)
+                               snr_needed=args.snr, save_results=args.save, create_viz=args.viz,
+                               dither=args.dither, dither_step=args.dither_step)
         except (FileNotFoundError, ValueError) as error:
             parser.error(str(error))
         if args.verbosity == 0:
             print(f"{result['name']} → {result['n_clean']} of {result['n_targets']} targets, "
-                  f"RA={result['detector_center_ra']:.6f}, Dec={result['detector_center_dec']:.6f}")
+                  f"RA={result['detector_center_ra']:.6f}, Dec={result['detector_center_dec']:.6f}"
+                  + (f" for the first of {args.dither} positions" if args.dither else ''))
 
     # Single target mode (unchanged)
     elif args.target:

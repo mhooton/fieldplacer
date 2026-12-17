@@ -6,7 +6,7 @@
 [![Tests](https://github.com/mhooton/fieldplacer/actions/workflows/tests.yml/badge.svg)](https://github.com/mhooton/fieldplacer/actions/workflows/tests.yml)
 [![Documentation](https://readthedocs.org/projects/fieldplacer/badge/?version=latest)](https://fieldplacer.readthedocs.io)
 
-Fieldplacer finds the best place on your detector for a target and its comparison stars, for precise differential photometry. It can also place several targets at once, with or without comparison stars. It works with any imaging instrument.
+Fieldplacer finds the best place on your detector for a target and its comparison stars, for precise differential photometry. It can also place several targets at once, with or without comparison stars, and plan a dither. It works with any imaging instrument.
 
 Until December 2026 it was called goibniu.
 
@@ -62,7 +62,7 @@ Both print where to point the telescope, and put the results in `fieldplacer_run
 The full documentation is at [fieldplacer.readthedocs.io](https://fieldplacer.readthedocs.io):
 
 - [Describe your instrument](https://fieldplacer.readthedocs.io/en/latest/instruments.html), from one of its images or by hand
-- [Several targets at once](https://fieldplacer.readthedocs.io/en/latest/groups.html), and how to choose their exposure time
+- [Several targets at once](https://fieldplacer.readthedocs.io/en/latest/groups.html), their exposure time and dithering
 - [Predicted precision](https://fieldplacer.readthedocs.io/en/latest/precision.html), and how far to trust it
 - [Running it](https://fieldplacer.readthedocs.io/en/latest/running.html), for one target or many
 - [Star catalogue](https://fieldplacer.readthedocs.io/en/latest/star_catalogue.html), online or on your own computer
