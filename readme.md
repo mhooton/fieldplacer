@@ -6,7 +6,7 @@
 [![Tests](https://github.com/mhooton/fieldplacer/actions/workflows/tests.yml/badge.svg)](https://github.com/mhooton/fieldplacer/actions/workflows/tests.yml)
 [![Documentation](https://readthedocs.org/projects/fieldplacer/badge/?version=latest)](https://fieldplacer.readthedocs.io)
 
-Fieldplacer finds the best place on your detector for a target and its comparison stars, for precise differential photometry. It works with any imaging instrument.
+Fieldplacer finds the best place on your detector for a target and its comparison stars, for precise differential photometry. It can also place several targets at once, with or without comparison stars. It works with any imaging instrument.
 
 Until December 2026 it was called goibniu.
 
@@ -35,7 +35,13 @@ Then find the best position for a target, from its Gaia DR2 ID:
 fieldplacer --instrument mycamera --target 2635476908753563008 --optimize --save --viz
 ```
 
-This prints where to point the telescope, and puts the results in `fieldplacer_runs/` in the current folder. The [examples](https://github.com/mhooton/fieldplacer/tree/main/examples) have the results for this target with SPIRIT, the camera that fieldplacer was written for. SPIRIT is used if you do not give `--instrument`.
+Or for several targets in one field, without comparison stars:
+
+```bash
+fieldplacer --instrument mycamera --group 604917728138508160 604917831219174528 --absolute --save --viz
+```
+
+Both print where to point the telescope, and put the results in `fieldplacer_runs/` in the current folder. The [examples](https://github.com/mhooton/fieldplacer/tree/main/examples) have results for single targets and a group with SPIRIT, the camera that fieldplacer was written for. SPIRIT is used if you do not give `--instrument`.
 
 ## What It Does
 
@@ -56,6 +62,7 @@ This prints where to point the telescope, and puts the results in `fieldplacer_r
 The full documentation is at [fieldplacer.readthedocs.io](https://fieldplacer.readthedocs.io):
 
 - [Describe your instrument](https://fieldplacer.readthedocs.io/en/latest/instruments.html), from one of its images or by hand
+- [Several targets at once](https://fieldplacer.readthedocs.io/en/latest/groups.html), and how to choose their exposure time
 - [Predicted precision](https://fieldplacer.readthedocs.io/en/latest/precision.html), and how far to trust it
 - [Running it](https://fieldplacer.readthedocs.io/en/latest/running.html), for one target or many
 - [Star catalogue](https://fieldplacer.readthedocs.io/en/latest/star_catalogue.html), online or on your own computer

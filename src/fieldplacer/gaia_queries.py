@@ -11,6 +11,8 @@ import logging
 DEFAULT_TEFF_FALLBACK = 3000.0
 DEFAULT_DB_PATH = '/gaia_database/gaia_dr3_unified_16jcut.db'
 GAIA_DR3_EPOCH = 2016.0
+# Most targets to look for close stars around in one query of the archive
+BOXES_PER_QUERY = 50
 
 # Where to find the magnitude in each catalogue band
 ARCHIVE_MAGS = {'J': 'tm.j_m', 'G': 'g.phot_g_mean_mag', 'BP': 'g.phot_bp_mean_mag', 'RP': 'g.phot_rp_mean_mag'}
@@ -299,20 +301,19 @@ def _build_target(gaia_id, config, ra, dec, pmra, pmdec, ref_epoch, teff, g_mag,
     }
 
 
-def _get_target_properties_archive(gaia_id, config=None):
+def _get_targets_archive(gaia_ids, config=None):
     """
-    Retrieve properties of the target star from the Gaia archive by DR2 source_id.
+    Retrieve properties of stars from the Gaia archive by DR2 source_id, in a single query.
 
     Args:
-        gaia_id: Gaia DR2 source_id of the target star
+        gaia_ids: Gaia DR2 source_ids
         config: Configuration dictionary (used for band and teff_fallback)
 
     Returns:
-        dict, as for _build_target
-
-    Raises:
-        ValueError: If target not found, or its magnitude cannot be determined
+        targets: Dictionary of source_id: properties, as for _build_target
+        problems: Dictionary of source_id: ValueError, for stars that were not found, or with no magnitude
     """
+    wanted = ', '.join(str(int(gaia_id)) for gaia_id in gaia_ids)
     # The 2MASS match is selected in a subquery because the archive times out
     # (reported as a 500 error) if the whole 2MASS table is left-joined instead.
     adql_tmass = f"""
@@ -324,21 +325,26 @@ def _get_target_properties_archive(gaia_id, config=None):
         FROM gaiadr2.tmass_best_neighbour AS xmatch
         JOIN gaiadr1.tmass_original_valid AS tmass
           ON xmatch.tmass_oid = tmass.tmass_oid
-        WHERE xmatch.source_id = {gaia_id}
+        WHERE xmatch.source_id IN ({wanted})
     ) AS tm
       ON g.source_id = tm.source_id
-    WHERE g.source_id = {gaia_id}
+    WHERE g.source_id IN ({wanted})
     """
-    result = query_archive(adql_tmass)
-
-    if len(result) == 0:
-        raise ValueError(f"Target star {gaia_id} not found in Gaia DR2")
-
-    row = result[0]
-    band = _band(config)
-    return _build_target(gaia_id, config, row['ra'], row['dec'], row['pmra'], row['pmdec'],
-                         _float_or_none(row['ref_epoch']) or 2015.5, row['teff_val'], row['phot_g_mean_mag'],
-                         row['j_m'], row[ARCHIVE_MAGS[band].split('.')[1]])
+    rows = {int(row['source_id']): row for row in query_archive(adql_tmass)}
+    mag = ARCHIVE_MAGS[_band(config)].split('.')[1]
+    targets, problems = {}, {}
+    for gaia_id in map(int, gaia_ids):
+        try:
+            if gaia_id not in rows:
+                raise ValueError(f"Target star {gaia_id} not found in Gaia DR2")
+            row = rows[gaia_id]
+            targets[gaia_id] = _build_target(
+                gaia_id, config, row['ra'], row['dec'], row['pmra'], row['pmdec'],
+                _float_or_none(row['ref_epoch']) or 2015.5, row['teff_val'], row['phot_g_mean_mag'],
+                row['j_m'], row[mag])
+        except ValueError as error:
+            problems[gaia_id] = error
+    return targets, problems
 
 
 def _check_band_available(error, band):
@@ -418,9 +424,23 @@ def _query_archive(ra, dec, half_width, half_height, band, exclude_id=None, max_
     Returns:
         Astropy Table sorted by magnitude, with positions at each star's ref_epoch
     """
-    # Rounded (to 4 mas), so that the target's motion during a run does not make each query different
-    ra, dec = round(float(ra), 6), round(float(dec), 6)
-    ra_half_width, min_dec, max_dec = _search_limits(ra, dec, half_width, half_height)
+    return _query_archive_boxes([(ra, dec, half_width, half_height)], band, exclude_id, max_mag, brightest)
+
+
+def _query_archive_boxes(boxes, band, exclude_id=None, max_mag=None, brightest=None):
+    """
+    Query the Gaia archive for stars in any of several boxes on the sky.
+
+    Args:
+        boxes: List of (ra, dec, half_width, half_height), as for _query_archive
+        Others, and returns: As for _query_archive
+    """
+    conditions = []
+    for ra, dec, half_width, half_height in boxes:
+        # Rounded (to 4 mas), so that the target's motion during a run does not make each query different
+        ra, dec = round(float(ra), 6), round(float(dec), 6)
+        ra_half_width, min_dec, max_dec = _search_limits(ra, dec, half_width, half_height)
+        conditions.append(f"({_ra_condition('g.ra', ra, ra_half_width)} AND g.dec BETWEEN {min_dec} AND {max_dec})")
     mag = ARCHIVE_MAGS[band]
     # Inner joins intentional here: stars without confirmed J mags are excluded.
     tmass = """
@@ -432,8 +452,7 @@ def _query_archive(ra, dec, half_width, half_height, band, exclude_id=None, max_
         SELECT {f'TOP {int(brightest)} ' if brightest else ''}g.source_id, g.ra, g.dec, g.pmra, g.pmdec,
                g.ref_epoch, {mag}, g.teff_val
         FROM gaiadr2.gaia_source AS g{tmass}
-        WHERE {_ra_condition('g.ra', ra, ra_half_width)}
-          AND g.dec BETWEEN {min_dec} AND {max_dec}
+        WHERE ({' OR '.join(conditions)})
           AND {mag} {f'<= {float(max_mag)}' if max_mag is not None else 'IS NOT NULL'}
           {f'AND g.source_id != {exclude_id}' if exclude_id is not None else ''}
         ORDER BY {mag} ASC
@@ -508,8 +527,58 @@ def get_target_properties(gaia_id, config=None, use_local_db=True):
     """
     if use_local_db:
         return get_target_properties_local(gaia_id, config or {})
+    targets, problems = _get_targets_archive([gaia_id], config)
+    if problems:
+        raise problems[int(gaia_id)]
+    return targets[int(gaia_id)]
+
+
+def get_group_properties(gaia_ids, config, use_local_db=True):
+    """
+    Retrieve the properties of several targets.
+
+    Returns:
+        List of dictionaries, as for get_target_properties
+
+    Raises:
+        ValueError: Listing every target that was not found, or with no magnitude
+    """
+    if use_local_db:
+        targets, problems = {}, {}
+        for gaia_id in gaia_ids:
+            try:
+                targets[gaia_id] = get_target_properties_local(gaia_id, config)
+            except ValueError as error:
+                problems[gaia_id] = error
     else:
-        return _get_target_properties_archive(gaia_id, config)
+        targets, problems = _get_targets_archive(gaia_ids, config)
+    if problems:
+        raise ValueError('\n'.join(str(error) for error in problems.values()))
+    return [targets[gaia_id] for gaia_id in gaia_ids]
+
+
+def get_stars_around(ra, dec, half_width, half_height, config, use_local_db=True, max_mag=None, exclude_id=None):
+    """
+    Find the stars in a box on the sky that have a magnitude in the instrument's catalogue band.
+
+    Args:
+        ra, dec: Box centre (degrees)
+        half_width, half_height: Half-size of the box on the sky (degrees)
+        config: Configuration dictionary
+        use_local_db: Use the local database (default) rather than the Gaia TAP archive
+        max_mag: Faintest magnitude to return (default: no limit)
+        exclude_id: Gaia DR2 source_id of a star to leave out
+
+    Returns:
+        Astropy Table with columns including source_id, ra, dec (at the current epoch), mag and
+        teff_val, sorted by magnitude
+    """
+    query = _query_local if use_local_db else _query_archive
+    stars = query(ra, dec, half_width, half_height, _band(config), exclude_id=exclude_id, max_mag=max_mag)
+    if len(stars) == 0:
+        raise ValueError(f"No comparison stars with {_band(config)} magnitudes found "
+                         f"for field RA={ra:.3f}, Dec={dec:.3f}")
+    return _drop_distant_stars(_move_to_epoch(stars, get_current_julian_year()), ra, dec, half_width, half_height)
 
 
 def get_field_jmag(gaia_id, config, expansion_factor=1.0, use_local_db=True, max_mag=None):
@@ -532,30 +601,37 @@ def get_field_jmag(gaia_id, config, expansion_factor=1.0, use_local_db=True, max
     half_width = config['field_of_view']['width_arcmin'] / 60 * expansion_factor / 2.0
     half_height = config['field_of_view']['height_arcmin'] / 60 * expansion_factor / 2.0
 
-    query = _query_local if use_local_db else _query_archive
-    stars = query(ra, dec, half_width, half_height, _band(config), exclude_id=gaia_id, max_mag=max_mag)
-    if len(stars) == 0:
-        raise ValueError(f"No comparison stars with {_band(config)} magnitudes found "
-                         f"for field RA={ra:.3f}, Dec={dec:.3f}")
-    return _drop_distant_stars(_move_to_epoch(stars, get_current_julian_year()), ra, dec, half_width, half_height)
+    return get_stars_around(ra, dec, half_width, half_height, config, use_local_db, max_mag, exclude_id=gaia_id)
 
 
-def get_nearby_stars(gaia_id, ra, dec, radius, use_local_db=True):
+def get_nearby_stars(gaia_ids, ra, dec, radius, use_local_db=True):
     """
-    Find every star close to a target, whether or not it is in 2MASS.
+    Find every star close to each of several targets, whether or not it is in 2MASS.
 
     Args:
-        gaia_id: Gaia DR2 source_id of the target, which is not included
-        ra, dec: Current position of the target (degrees)
-        radius: Half-size of the box on the sky to search (degrees)
+        gaia_ids: Gaia DR2 source_ids of the targets. Each is left out of its own table.
+        ra, dec: Lists of the current positions of the targets (degrees)
+        radius: List of half-sizes of the boxes on the sky to search (degrees)
         use_local_db: Use the local database (default) rather than the Gaia TAP archive. It leaves
                       out most stars fainter than J = 16.
 
     Returns:
-        Astropy Table with columns including source_id, ra, dec (at the current epoch) and mag (Gaia G)
+        List of Astropy Tables, one for each target, with columns including source_id, ra, dec (at the
+        current epoch) and mag (Gaia G)
     """
-    query = _query_local if use_local_db else _query_archive
-    return _move_to_epoch(query(ra, dec, radius, radius, 'G', exclude_id=gaia_id), get_current_julian_year())
+    epoch, boxes = get_current_julian_year(), list(zip(gaia_ids, ra, dec, radius))
+    if use_local_db:
+        return [_move_to_epoch(_query_local(*box[1:], box[3], 'G', exclude_id=box[0]), epoch) for box in boxes]
+    tables = []
+    # The archive can take a minute for a query of any size, so ask about many targets in each
+    for start in range(0, len(boxes), BOXES_PER_QUERY):
+        some = boxes[start:start + BOXES_PER_QUERY]
+        stars = _move_to_epoch(_query_archive_boxes([(*box[1:], box[3]) for box in some], 'G'), epoch)
+        positions = [np.asarray(stars[name], dtype=float) for name in ('ra', 'dec')]
+        for gaia_id, box_ra, box_dec, size in some:
+            close = np.hypot(*sky_to_offset(*positions, box_ra, box_dec)) <= np.hypot(size, size)
+            tables.append(stars[close & (np.asarray(stars['source_id']) != int(gaia_id))])
+    return tables
 
 
 def get_bright_stars(ra, dec, half_width, half_height, band, brightest, epoch, use_local_db=True):

@@ -19,6 +19,14 @@
 - Try reducing `aperture.radius_pixels` or `edge_padding_pixels`
 - Check that bad pixel map is correct
 
+## "The targets are spread over ..."
+
+- `--group` finds one pointing, so the targets must be close together. Split them into smaller groups, or use `--batch` to observe each separately
+
+## "There are bad pixels in the target's aperture at the detector centre"
+
+- This is a warning from a centered prediction. Use `--optimize` to find a better position
+
 ## "Bad pixel map ... but the detector is ..."
 
 - The map is for a different instrument, or for images with different binning or windowing
