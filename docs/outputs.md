@@ -3,7 +3,7 @@
 ## Single Target Mode
 Creates directory: `fieldplacer_runs/{target}_{YYYYMMDD}/`
 
-In the names of files and folders, `{target}` is the name that you gave, with `_` in place of spaces. If you gave a Gaia ID, it is that number.
+In the names of files and folders, `{target}` is the name that you gave, with `_` in place of spaces. If you gave a Gaia ID, it is that number, after `Gaia_DR3_` or `Gaia_DR4_` if it is not from DR2.
 
 **1. Optimization Results JSON** (`optimization_{target}.json`)
 ```json

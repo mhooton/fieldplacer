@@ -4,6 +4,7 @@ import csv
 import json
 from .paths import get_runs_dir, short_path
 from .target_lists import find_list, read_rows
+from .utils import GaiaID
 
 def read_target_list(filename):
     """
@@ -266,7 +267,8 @@ def read_completed_targets(csv_path, skip_failed=False):
     with open(csv_path, 'r') as f:
         reader = csv.DictReader(f)
         for row in reader:
-            gaia_id = int(row['gaia_id']) if row['gaia_id'] else row.get('name')
+            # Batches from before version 0.3.0 have no release, as every ID was from DR2
+            gaia_id = GaiaID(row['gaia_id'], int(row.get('gaia_release') or 2)) if row['gaia_id'] else row.get('name')
             status = row['status']
 
             if status == 'SUCCESS':

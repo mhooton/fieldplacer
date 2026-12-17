@@ -28,7 +28,7 @@ from .optimization import optimize_target_position
 from .paths import find_file, get_runs_dir, short_path
 from .instrument_profile import PRECISION_MODELS, available_instruments
 from .precision_models import describe_score, prepare_model
-from .utils import create_run_directory, describe_target, file_name, gaia_release, labelled, target_name, to_float
+from .utils import GaiaID, create_run_directory, describe_target, file_name, labelled, target_name, to_float
 
 
 def _number(value):
@@ -57,7 +57,7 @@ def save_optimization_results(result, gaia_id, output_dir=None, config=None):
     serializable_result = {
         'name': target_name(gaia_id, config),
         'gaia_id': int(gaia_id),
-        'gaia_release': gaia_release(gaia_id, config),
+        'gaia_release': GaiaID(gaia_id).release,
         'status': result.get('status', 'SUCCESS'),
         'timestamp': result.get('timestamp', ''),
         'optimal_x': float(result['optimal_x']),
@@ -119,7 +119,7 @@ def predict(gaia_id, config, bad_pixel_map, optimize=False, save_results=False,
         # Add metadata to result
         opt_result['name'] = target_name(gaia_id, config)
         opt_result['gaia_id'] = gaia_id
-        opt_result['gaia_release'] = gaia_release(gaia_id, config)
+        opt_result['gaia_release'] = GaiaID(gaia_id).release
         opt_result['status'] = 'SUCCESS'
         opt_result['timestamp'] = datetime.now().isoformat()
         opt_result['processing_time_seconds'] = processing_time
@@ -422,32 +422,35 @@ Examples:
         gaia_id = star.gaia_id
 
         logger.info("\n" + "=" * 60)
-        logger.info(f"PROCESSING TARGET: {star.describe() if star.name else star.full_id}")
+        logger.info(f"PROCESSING TARGET: {star.describe() if star.name else gaia_id.full}")
         logger.info("=" * 60)
 
-        # Run centered prediction if requested
-        if args.centered:
-            logger.info("\n" + "=" * 60)
-            logger.info("RUNNING CENTERED PREDICTION")
-            logger.info("=" * 60)
-            predict(gaia_id, config, bad_pixel_map, optimize=False, save_results=False,
-                    create_viz=False, n_jobs=n_jobs)
+        try:
+            # Run centered prediction if requested
+            if args.centered:
+                logger.info("\n" + "=" * 60)
+                logger.info("RUNNING CENTERED PREDICTION")
+                logger.info("=" * 60)
+                predict(gaia_id, config, bad_pixel_map, optimize=False, save_results=False,
+                        create_viz=False, n_jobs=n_jobs)
 
-        # Run optimization if requested
-        if args.optimize:
-            logger.info("\n" + "=" * 60)
-            logger.info("RUNNING OPTIMIZATION")
-            logger.info("=" * 60)
-            predict(gaia_id, config, bad_pixel_map, optimize=True, save_results=args.save,
-                    create_viz=args.viz, save_precision_map=args.map, n_jobs=n_jobs)
+            # Run optimization if requested
+            if args.optimize:
+                logger.info("\n" + "=" * 60)
+                logger.info("RUNNING OPTIMIZATION")
+                logger.info("=" * 60)
+                predict(gaia_id, config, bad_pixel_map, optimize=True, save_results=args.save,
+                        create_viz=args.viz, save_precision_map=args.map, n_jobs=n_jobs)
 
-        # If no mode specified, default to centered prediction
-        if not (args.centered or args.optimize):
-            print("\n" + "=" * 60)
-            print("RUNNING CENTERED PREDICTION (default)")
-            print("=" * 60)
-            predict(gaia_id, config, bad_pixel_map, optimize=False, save_results=False, create_viz=False,
-                    n_jobs=n_jobs)
+            # If no mode specified, default to centered prediction
+            if not (args.centered or args.optimize):
+                print("\n" + "=" * 60)
+                print("RUNNING CENTERED PREDICTION (default)")
+                print("=" * 60)
+                predict(gaia_id, config, bad_pixel_map, optimize=False, save_results=False, create_viz=False,
+                        n_jobs=n_jobs)
+        except ValueError as error:  # such as a star that is not in the catalogue
+            parser.error(str(error))
 
     # Batch mode
     elif args.batch:
@@ -596,7 +599,7 @@ Examples:
                 failed_result = {
                     'name': star.name,
                     'gaia_id': gaia_id,
-                    'gaia_release': None if gaia_id is None else star.release,
+                    'gaia_release': None if gaia_id is None else gaia_id.release,
                     'status': 'FAILED',
                     'timestamp': datetime.now().isoformat(),
                     'reference_image': short_path(config.get('reference_image')),

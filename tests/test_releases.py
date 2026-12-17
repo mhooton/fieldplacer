@@ -5,8 +5,11 @@ Tests for databases and IDs from different releases of Gaia. They need no networ
     python -m unittest discover tests
 """
 import contextlib
+import csv
 import io
 import json
+import logging
+import pickle
 import sqlite3
 import sys
 import unittest
@@ -19,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_fieldplacer import TARGET, FieldplacerTestCase
 
 from fieldplacer import blends, coordinate_utils, gaia_queries, group, optimization
+from fieldplacer.utils import GaiaID, file_name, target_name
 
 # The target's ID is different in each release. Its DR2 ID now belongs to another star, which was 1004 in DR2 and DR3.
 DR3_TARGET, DR4_TARGET = 3001, 4001
@@ -92,7 +96,24 @@ class ReleasesTestCase(FieldplacerTestCase):
         gaia_queries.os.environ['GAIADATABASEPATH'] = str(path)
 
     def get_target(self, gaia_id, release):
-        return gaia_queries.get_target_properties(gaia_id, {'target_releases': {gaia_id: release}})
+        return gaia_queries.get_target_properties(GaiaID(gaia_id, release), {})
+
+
+class TestGaiaID(unittest.TestCase):
+
+    def test_same_number_in_different_releases(self):
+        dr2, dr3 = GaiaID(5), GaiaID('5', 3)
+        self.assertTrue(dr2 == 5 and 5 == dr2 and dr2 == GaiaID(5, 2) and dr3 == GaiaID(5, 3) and GaiaID(dr3) == dr3)
+        self.assertTrue(dr2 != dr3 and dr3 != dr2 and dr3 != 5 and 5 != dr3 and dr3 != GaiaID(6, 3) and dr2 != 'x')
+        self.assertFalse(dr2 != 5 or dr3 != GaiaID(5, 3))
+        self.assertEqual({dr2: 'a', dr3: 'b'}, {5: 'a', GaiaID(5, 3): 'b'})
+        self.assertEqual(pickle.loads(pickle.dumps(dr3)), dr3)
+        self.assertEqual((json.dumps(dr3), str(dr3), dr3.full), ('5', '5', 'Gaia DR3 5'))
+
+    def test_labels(self):
+        config = {'target_names': {GaiaID(5, 3): 'GJ 5'}}
+        self.assertEqual([target_name(star, config) for star in (5, GaiaID(5, 3))], [None, 'GJ 5'])
+        self.assertEqual([file_name(star) for star in (5, GaiaID(5, 3))], ['5', 'Gaia_DR3_5'])
 
 
 class TestReleases(ReleasesTestCase):
@@ -162,6 +183,49 @@ class TestReleases(ReleasesTestCase):
             with self.assertRaisesRegex(ValueError, 'not found'):
                 self.get_target(5, 3)
 
+    def test_number_now_belongs_to_another_star(self):
+        # The target is too faint for the database, and its DR2 ID is now the DR4 ID of another star
+        for path in self.dr4.values():
+            conn = sqlite3.connect(path)
+            conn.execute('UPDATE older_ids SET source_id = NULL WHERE source_id = ?', (DR4_TARGET,))
+            conn.commit()
+            conn.close()
+            self.use(path)
+            with self.assertRaisesRegex(ValueError, f'Gaia DR2 {TARGET} not found .* a different star in Gaia DR4'):
+                self.get_target(TARGET, 2)
+            self.assertEqual(self.get_target(TARGET, 4)['source_id'], TARGET)
+            self.assertEqual(gaia_queries.newest_ids([TARGET, 1003], 2), [None, 1003])
+
+    def change_dr3(self, *statements):
+        conn = sqlite3.connect(self.dr3)
+        for statement in statements:
+            conn.execute(*statement)
+        conn.commit()
+        conn.close()
+        self.use(self.dr3)
+
+    def test_two_stars_with_the_same_dr2_id(self):
+        for number, g_mags, expected in ((1, (18, 14), '8'), (2, (14, None), '7'), (3, (None, None), '7'), (9, (18, 14), '9')):
+            first = 9 if number == 9 else 7  # one that kept its ID is chosen, even if it is fainter
+            self.change_dr3(*((f"INSERT INTO '-61_-60' VALUES (?, ?, 150, -60.5, 0, 0, ?, 3000, 12)", (star, str(number), mag))
+                              for star, mag in zip((first, 8), g_mags)))
+            with self.subTest(number), self.assertLogs(level='WARNING') as logs:
+                logging.disable(logging.NOTSET)
+                self.assertEqual(self.get_target(number, 2)['source_id'], int(expected))
+            self.assertIn(f'have the ID Gaia DR2 {number}. Using Gaia DR3 {expected}, rather than', logs.output[0])
+            self.change_dr3((f"DELETE FROM '-61_-60' WHERE dr2_source_id = ?", (str(number),)))
+
+    def test_stars_added_by_hand_with_only_a_dr2_id(self):
+        self.change_dr3(("CREATE TABLE custom_sources AS SELECT * FROM '-61_-60' LIMIT 0",),
+                        *(("INSERT INTO custom_sources VALUES (NULL, ?, 150, ?, 0, 0, 15, 3000, 12)", (str(star), dec))
+                          for star, dec in ((77, -60.5), (78, -60.51))))
+        config = self.load_config()
+        self.assertIsNone(self.get_target(77, 2)['source_id'])
+        self.assertIn(DR3_TARGET, gaia_queries.get_field_jmag(77, config)['source_id'])
+        for absolute in (True, False):
+            result = group.optimize_group({77: 1, 78: 1}, config, np.zeros((1280, 1024), bool), absolute=absolute)
+            self.assertEqual(result['n_targets'], 2)
+
     def test_newest_ids(self):
         self.use(self.dr4['small'])
         self.assertEqual(gaia_queries.newest_ids([TARGET, 1004, 1003], 2), [DR4_TARGET, TARGET, 1003])
@@ -206,6 +270,41 @@ class TestResults(ReleasesTestCase):
         # Neither target is a comparison star for the other
         used = {star for target in result['targets'] for star in target['comparison_star_ids']}
         self.assertFalse(used & {DR4_TARGET, 1003})
+
+    def test_same_number_for_two_stars(self):
+        # TARGET is one star in DR2, and another in DR4
+        path = self.dir / 'list.txt'
+        path.write_text(f'{TARGET}\nGaia DR4 {TARGET}\n')
+        self.run_main('--batch', str(path), '--optimize', '--save')
+
+        def rows():
+            with open(self.read('batch_*/batch_summary_*.csv')) as file:
+                return list(csv.DictReader(file))
+
+        self.assertEqual([(row['gaia_release'], row['status']) for row in rows()], [('2', 'SUCCESS'), ('4', 'SUCCESS')])
+        self.assertNotEqual(*(row['target_ra'] for row in rows()))
+        self.assertEqual(sorted(path.parent.name for path in self.runs.glob('*/optimization_*.json')),
+                         [f'{TARGET}_{self.today}', f'Gaia_DR4_{TARGET}_{self.today}'])
+        self.run_main('--group', str(TARGET), f'Gaia DR4 {TARGET}', '--absolute', '--save')
+        result = json.loads(self.read('group_*/group_*.json').read_text())
+        self.assertEqual([star['gaia_release'] for star in result['targets']], [2, 4])
+
+    def test_resume_after_correcting_the_release(self):
+        path = self.dir / 'list.txt'
+        for release, options in (('DR2', ()), ('DR4', ('--resume', self.today)), ('DR4', ('--resume', self.today))):
+            path.write_text(f'Gaia {release} {TARGET}\n')
+            self.run_main('--batch', str(path), '--optimize', *options)
+        lines = self.read('batch_*/batch_summary_*.csv').read_text().splitlines()
+        self.assertEqual([line[-1] for line in lines[1:]], ['2', '4'])
+
+    def test_targets_that_are_not_found(self):
+        for arguments, message in ((('--target', 'Gaia', 'DR4', '5'), 'Target star 5 not found'),
+                                   (('--target', '26354769087535630080'), 'too large to be a Gaia ID'),
+                                   (('--group', '26354769087535630080', str(TARGET)), 'too large to be a Gaia ID')):
+            error = io.StringIO()
+            with self.subTest(arguments), contextlib.redirect_stderr(error), self.assertRaises(SystemExit):
+                self.run_main(*arguments)
+            self.assertRegex(error.getvalue(), message)
 
     def test_same_star_twice_in_a_group(self):
         error = io.StringIO()

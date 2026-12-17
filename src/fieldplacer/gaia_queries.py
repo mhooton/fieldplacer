@@ -8,7 +8,7 @@ import numpy as np
 import requests.exceptions
 from astropy.table import Table
 from .coordinate_utils import get_current_julian_year, propagate_position, propagate_to_now, sky_to_offset
-from .utils import gaia_release, target_name
+from .utils import GaiaID, target_name
 import logging
 
 DEFAULT_TEFF_FALLBACK = 3000.0
@@ -67,7 +67,11 @@ def _describe_database(conn):
 
 
 def _newest_id(conn, database, gaia_id, release):
-    """Get the ID that a star now has in a local database, from its ID in an earlier release."""
+    """
+    Get the ID that a star now has in a local database, from its ID in an earlier release.
+
+    None if the star is not in the database, and its number now belongs to a different star.
+    """
     if database.has_older_ids and release < database.release:
         found = conn.execute('SELECT source_id FROM older_ids WHERE old_id = ? AND release = ?',
                              (int(gaia_id), release)).fetchone()
@@ -86,7 +90,8 @@ def newest_ids(gaia_ids, release, use_local_db=True):
         use_local_db: Use the local database (default) rather than the Gaia TAP archive
 
     Returns:
-        List of IDs. They are unchanged if the catalogue has no list of those that changed.
+        List of IDs. They are unchanged if the catalogue has no list of those that changed. None for a star that is
+        not in the catalogue, if its number now belongs to a different star.
     """
     if not use_local_db:
         return [int(gaia_id) for gaia_id in gaia_ids]
@@ -319,7 +324,8 @@ def _build_target(gaia_id, config, source_id, ra, dec, pmra, pmdec, ref_epoch, t
 
     Returns:
         dict with keys: source_id, ra, dec, pmra, pmdec, ref_epoch, g_mag, j_m, mag, teff_val, j_estimated
-            source_id: The star's ID in the catalogue, which can be different from the one that the user gave
+            source_id: The star's ID in the catalogue, which can be different from the one that the user gave. None for
+                       a star that was added to a local database by hand, with only a DR2 ID
             ra, dec: Catalogue position at ref_epoch, not the current position
             g_mag: Gaia G magnitude, or None if it is missing
             j_m: 2MASS J magnitude, or None if it is missing and not needed
@@ -354,7 +360,7 @@ def _build_target(gaia_id, config, source_id, ra, dec, pmra, pmdec, ref_epoch, t
         )
 
     return {
-        'source_id': int(source_id),
+        'source_id': None if source_id is None else int(source_id),
         'ra': float(ra),
         'dec': float(dec),
         'pmra': _float_or_none(pmra) or 0.0,
@@ -421,13 +427,30 @@ def _check_band_available(error, band):
                          f"Set use_local_db to false to use the online archive.") from error
 
 
+def _choose_star(rows, gaia_id):
+    """
+    Choose which of the stars in a DR3 database that have the same DR2 ID is the target.
+
+    DR2 saw some close pairs as one star. It is usually the one that kept the ID, or else the brighter one.
+
+    Args:
+        rows: For each star, its source_id first and its G magnitude sixth
+        gaia_id: ID that the user gave
+    """
+    if len(rows) > 1:
+        rows = sorted(rows, key=lambda row: (str(row[0]) != str(gaia_id), np.inf if row[5] is None else row[5]))
+        logging.warning(f"WARNING: {len(rows)} stars in the local Gaia database have the ID {gaia_id.full}. Using Gaia DR3 "
+                        f"{rows[0][0]}, rather than {' or '.join(str(row[0]) for row in rows[1:])}. To choose another, give "
+                        f"its DR3 ID")
+    return rows[0]
+
+
 def get_target_properties_local(gaia_id, config):
     """
     Retrieve properties of the target star from the local Gaia database.
 
     Args:
-        gaia_id: Gaia source_id of the target star (int or str). It is from DR2 unless config['target_releases']
-                 says otherwise.
+        gaia_id: Gaia source_id of the target star. It is from DR2 unless it is a GaiaID that says otherwise.
         config: Configuration dictionary (used for band, teff_fallback and the target's name)
 
     Returns:
@@ -436,23 +459,27 @@ def get_target_properties_local(gaia_id, config):
     Raises:
         ValueError: If target not found, or its magnitude cannot be determined
     """
-    band, release = _band(config), gaia_release(gaia_id, config)
+    band, gaia_id = _band(config), GaiaID(gaia_id)
+    release = gaia_id.release
     conn = sqlite3.connect(local_database_path())
     try:
         database = _describe_database(conn)
         if release > database.release:
             raise ValueError(f"The local Gaia database is from Gaia DR{database.release}, so it cannot be searched for "
-                             f"Gaia DR{release} {gaia_id}")
+                             f"{gaia_id.full}")
         # The DR3 databases have the DR2 ID of each star, rather than a table of those that changed
         column = 'dr2_source_id' if release == 2 and not database.has_older_ids else 'source_id'
         newest_id = _newest_id(conn, database, gaia_id, release)
+        if newest_id is None:
+            raise ValueError(f"Target star {gaia_id.full} not found in local Gaia database. That number is a different "
+                             f"star in Gaia DR{database.release}")
 
         # The ID does not give the declination, so look in each table. This is fast if the database has an index.
         for table in database.tables:
             # If the IDs in the database are text, SQLite converts this one to text too
-            row = conn.execute(f"SELECT source_id, ra, dec, pmra, pmdec, phot_g_mean_mag, teff_gspphot, j_m, "
-                               f"{LOCAL_MAGS[band]} FROM '{table}' WHERE {column} = ?", (newest_id,)).fetchone()
-            if row is not None:
+            rows = conn.execute(f"SELECT source_id, ra, dec, pmra, pmdec, phot_g_mean_mag, teff_gspphot, j_m, "
+                                f"{LOCAL_MAGS[band]} FROM '{table}' WHERE {column} = ?", (newest_id,)).fetchall()
+            if rows:
                 break
         else:
             raise ValueError(f"Target star {gaia_id} not found in local Gaia database")
@@ -462,7 +489,7 @@ def get_target_properties_local(gaia_id, config):
     finally:
         conn.close()
 
-    source_id, ra, dec, pmra, pmdec, g_mag, teff, j_m, mag = row
+    source_id, ra, dec, pmra, pmdec, g_mag, teff, j_m, mag = _choose_star(rows, gaia_id)
     return _build_target(gaia_id, config, source_id, ra, dec, pmra, pmdec, database.epoch, teff, g_mag, j_m, mag)
 
 

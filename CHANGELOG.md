@@ -10,6 +10,10 @@ Not released yet.
 - With a local database, stars that are not in DR2 can be targets, such as Wolf 359.
 - Results give the Gaia release of each target's ID, as `gaia_release`.
 - `names.csv` has a column `gaia_id` in place of `gaia_dr2_id`. Files from 0.2.0 still work.
+- If two stars in a DR3 database have the same DR2 ID, the one that kept the ID is used, or else the brighter one, with a
+  warning. Before, it was the first one found, which was sometimes a faint neighbour.
+- `--target` gives a short message if the star is not found, as `--group` does.
+- `fieldplacer name TIC 441420236` looks up that star. Before, it saved the number as the Gaia ID of a star called TIC.
 
 ## 0.2.0
 

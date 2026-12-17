@@ -44,6 +44,8 @@ fieldplacer name "my star" 2635476908753563008
 fieldplacer name "my other star" Gaia DR3 3864972938605115520
 ```
 
+A number alone is a DR2 ID, and needs at least 12 digits here, as other catalogues have shorter ones. For the few Gaia IDs that are shorter, write `Gaia DR2` first.
+
 This goes in `names.csv` in `~/.fieldplacer`, which you can also edit. It needs only the columns `name` and `gaia_id`, and the last line for each name is used. Do not save it from a spreadsheet program, as most of them round long numbers such as Gaia IDs.
 
 Every name that is looked up is saved there too, so it is only looked up once. If one is wrong, save it again with the right ID.

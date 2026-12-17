@@ -36,7 +36,7 @@ from .names import find_stars, use_names
 from .noise_model import MphotNoise
 from .paths import short_path
 from .target_lists import find_list, read_rows
-from .utils import create_run_directory, describe_target, gaia_release, safe_name, target_name
+from .utils import GaiaID, create_run_directory, describe_target, safe_name, target_name
 
 logger = logging.getLogger(__name__)
 
@@ -107,7 +107,7 @@ def read_group(arguments, config=None):
         if star.gaia_id in targets:
             both = f"{seen[star.gaia_id]} and {star.asked}"
             raise ValueError(f"Target {star.asked} is in the list twice" if seen[star.gaia_id] == star.asked else
-                             f"{both} are the same star, {star.full_id}")
+                             f"{both} are the same star, {star.gaia_id.full}")
         targets[star.gaia_id], seen[star.gaia_id] = weight, star.asked
         if star.name:
             logger.info(star.describe())
@@ -529,7 +529,7 @@ def optimize_group(targets, config, bad_pixel_map, absolute=False, exposure=None
         raise ValueError("Give the signal-to-noise ratio that targets need, to choose the exposure time for most of them")
 
     logger.info(f"\n=== Finding the Best Pointing for {len(targets)} Target{'s' if len(targets) > 1 else ''} ===")
-    ids, weights = list(targets), np.array(list(targets.values()))
+    ids, weights = [GaiaID(gaia_id) for gaia_id in targets], np.array(list(targets.values()))
     properties = get_group_properties(ids, config, use_local_db)
     _check_different(ids, properties, config)
     ra, dec = (np.array(axis) for axis in zip(*(propagate_to_now(target) for target in properties)))
@@ -605,7 +605,7 @@ def _check_different(ids, properties, config):
     seen = {}
     for gaia_id, target in zip(ids, properties):
         other = seen.setdefault(target['source_id'], gaia_id)
-        if other != gaia_id:
+        if other != gaia_id and target['source_id'] is not None:
             raise ValueError(f"{describe_target(other, config)} and {describe_target(gaia_id, config)} are the same star")
 
 
@@ -624,7 +624,7 @@ def _find_stars(search, x, y, target_mags, target_ids, config, use_local_db):
         stars = get_stars_around(float(ra), float(dec), *half, config, use_local_db, max_mag=faintest)
     except ValueError as error:
         raise ValueError(f"{error}. Use --absolute if you do not need them") from error
-    return stars[~np.isin(np.asarray(stars['source_id']), target_ids)]
+    return stars[~np.isin(np.asarray(stars['source_id']), [star for star in target_ids if star is not None])]
 
 
 def _describe(search, exposures, comparisons, noise, x, y, time, ids, properties):
@@ -646,7 +646,7 @@ def _describe(search, exposures, comparisons, noise, x, y, time, ids, properties
         status, seen = _overall(statuses[i]), on[:, i]
         star = {
             'name': target_name(gaia_id, search.config), 'gaia_id': int(gaia_id),
-            'gaia_release': gaia_release(gaia_id, search.config),
+            'gaia_release': gaia_id.release,
             'weight': float(search.weights[i]), 'status': status,
             'x': float(px[0, i]), 'y': float(py[0, i]),
             'ra': float(search.ra[i]), 'dec': float(search.dec[i]),
