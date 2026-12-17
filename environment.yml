@@ -1,4 +1,4 @@
-# Environment for fieldplacer, including mphot, which needs Python 3.11 or later:
+# To work on fieldplacer itself. To use it, "pip install fieldplacer" is enough.
 #
 #     conda env create -f environment.yml
 #     conda activate fieldplacer
@@ -6,16 +6,7 @@ name: fieldplacer
 channels:
   - conda-forge
 dependencies:
-  - python=3.11
+  - python=3.12
   - pip
   - pip:
-      - numpy==1.26.4
-      - scipy==1.15.3
-      - joblib==1.5.2
-      - pandas==2.3.3
-      - astropy==6.1.7
-      - astroquery==0.4.11
-      - matplotlib==3.10.7
-      - mphot==2.0.0
-      - photutils==1.13.0
-      - twirl==0.6.0
+      - -e .[image]

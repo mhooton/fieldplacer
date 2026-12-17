@@ -1,21 +1,25 @@
 /old/
 .idea/*
-# For use within SPECULOOS only
-src/credentials.py
-private/
-src/build_target_catalogue.py
-# Exclude all BPMs except one example
-BPMs/*
-!BPMs/1_BadPixelMap_20251217.fits  # Keep one example BPM
-configs/*
-!configs/config.json
-docker/*
-ref_images/*
-!ref_images/spirit.fits
-runs/*
-!runs/batch_20261216
-!runs/2635476908753563008_20261216
-target_lists/*
-!target_lists/ml_40pc_trunc.txt
+.DS_Store
+__pycache__/
+*.egg-info/
+/build/
+/dist/
+/site/
+
+# Made by fieldplacer and its tests
+fieldplacer_runs/
 .mphot_cache/
-instruments/curves/filters/svo/
+
+# For use within SPECULOOS only
+private/
+docker/
+src/credentials.py
+src/build_target_catalogue.py
+
+# Folders used before fieldplacer became a package
+/BPMs/
+/configs/
+/ref_images/
+/runs/
+/target_lists/

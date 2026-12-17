@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="fieldplacer">
+<circle cx="64" cy="64" r="60" fill="#14213d"/>
+<rect x="29" y="29" width="70" height="70" rx="3" fill="#1f3157" stroke="#f4f7fd" stroke-width="7.5"/>
+<rect x="69.50" y="37.50" width="7" height="7" fill="#4f648f" stroke="#4f648f" stroke-width=".2"/>
+<rect x="76.50" y="37.50" width="7" height="7" fill="#8a9bbc" stroke="#8a9bbc" stroke-width=".2"/>
+<rect x="83.50" y="37.50" width="7" height="7" fill="#4f648f" stroke="#4f648f" stroke-width=".2"/>
+<rect x="69.50" y="44.50" width="7" height="7" fill="#8a9bbc" stroke="#8a9bbc" stroke-width=".2"/>
+<rect x="76.50" y="44.50" width="7" height="7" fill="#f4f7fd" stroke="#f4f7fd" stroke-width=".2"/>
+<rect x="83.50" y="44.50" width="7" height="7" fill="#8a9bbc" stroke="#8a9bbc" stroke-width=".2"/>
+<rect x="69.50" y="51.50" width="7" height="7" fill="#4f648f" stroke="#4f648f" stroke-width=".2"/>
+<rect x="76.50" y="51.50" width="7" height="7" fill="#8a9bbc" stroke="#8a9bbc" stroke-width=".2"/>
+<rect x="83.50" y="51.50" width="7" height="7" fill="#4f648f" stroke="#4f648f" stroke-width=".2"/>
+<rect x="48.50" y="58.50" width="7" height="7" fill="#954b32" stroke="#954b32" stroke-width=".2"/>
+<rect x="41.50" y="65.50" width="7" height="7" fill="#e17a32" stroke="#e17a32" stroke-width=".2"/>
+<rect x="48.50" y="65.50" width="7" height="7" fill="#f7a144" stroke="#f7a144" stroke-width=".2"/>
+<rect x="55.50" y="65.50" width="7" height="7" fill="#e17a32" stroke="#e17a32" stroke-width=".2"/>
+<rect x="34.50" y="72.50" width="7" height="7" fill="#954b32" stroke="#954b32" stroke-width=".2"/>
+<rect x="41.50" y="72.50" width="7" height="7" fill="#f7a144" stroke="#f7a144" stroke-width=".2"/>
+<rect x="48.50" y="72.50" width="7" height="7" fill="#ffe09a" stroke="#ffe09a" stroke-width=".2"/>
+<rect x="55.50" y="72.50" width="7" height="7" fill="#f7a144" stroke="#f7a144" stroke-width=".2"/>
+<rect x="62.50" y="72.50" width="7" height="7" fill="#954b32" stroke="#954b32" stroke-width=".2"/>
+<rect x="41.50" y="79.50" width="7" height="7" fill="#e17a32" stroke="#e17a32" stroke-width=".2"/>
+<rect x="48.50" y="79.50" width="7" height="7" fill="#f7a144" stroke="#f7a144" stroke-width=".2"/>
+<rect x="55.50" y="79.50" width="7" height="7" fill="#e17a32" stroke="#e17a32" stroke-width=".2"/>
+<rect x="48.50" y="86.50" width="7" height="7" fill="#954b32" stroke="#954b32" stroke-width=".2"/>
+</svg>

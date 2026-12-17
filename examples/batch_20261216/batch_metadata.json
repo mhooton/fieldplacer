@@ -1,0 +1,55 @@
+{
+  "batch_date": "20261216",
+  "created_timestamp": "2026-12-16T21:52:58.214754",
+  "target_list": "targets.txt",
+  "bad_pixel_map": "1_BadPixelMap_20251217.fits",
+  "reference_image": "",
+  "aperture_radius": 6.0,
+  "grid_spacing": 3,
+  "edge_padding": 10,
+  "detector_width": 1024,
+  "detector_height": 1280,
+  "instrument_settings": {
+    "instrument": "spirit",
+    "precision_model": "mphot",
+    "band": "J",
+    "rotate_deg": 0.0,
+    "wcs": {
+      "pc1_1": -8.5908809397297e-05,
+      "pc1_2": 9.4510705543183e-07,
+      "pc2_1": -8.2389328238338e-07,
+      "pc2_2": -8.5834058911342e-05
+    },
+    "comparison_star_limits": {
+      "fainter_limit": 4.2,
+      "brighter_limit": -0.6,
+      "max_stars": 4
+    },
+    "telescope": {
+      "primary_diameter_m": 1.0,
+      "secondary_diameter_m": 0.28,
+      "altitude_m": 2485.0
+    },
+    "camera": {
+      "read_noise_e": 90.0,
+      "dark_current_e_per_s": 110.0,
+      "well_depth_e": 56000.0,
+      "readout_time_s": 0.1
+    },
+    "throughput": {
+      "efficiency": "speculoos_PIRT_1280SciCam_-60",
+      "filter": "zYJ",
+      "scale": 1.0
+    },
+    "conditions": {
+      "seeing_arcsec": 1.35,
+      "airmass": 1.2,
+      "pwv_mm": 2.5
+    },
+    "exposure": {
+      "well_fill": 0.7,
+      "max_s": 120.0,
+      "bin_minutes": 10.0
+    }
+  }
+}
