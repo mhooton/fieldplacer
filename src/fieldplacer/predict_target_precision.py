@@ -23,11 +23,12 @@ from .batch_processing import (read_target_list, save_batch_metadata, initialize
                               load_and_validate_batch_metadata, read_completed_targets)
 from .gaia_queries import get_field_jmag, get_target_properties
 from .group import EXPOSURE_RULES, run_group
+from .names import find_stars, use_names
 from .optimization import optimize_target_position
 from .paths import find_file, get_runs_dir, short_path
 from .instrument_profile import PRECISION_MODELS, available_instruments
 from .precision_models import describe_score, prepare_model
-from .utils import create_run_directory, labelled, to_float
+from .utils import create_run_directory, describe_target, file_name, labelled, target_name, to_float
 
 
 def _number(value):
@@ -47,13 +48,14 @@ def save_optimization_results(result, gaia_id, output_dir=None, config=None):
     """
 
     # Get or create output directory
-    run_dir = create_run_directory(gaia_id, output_dir=output_dir, config=config)
+    run_dir = create_run_directory(file_name(gaia_id, config), output_dir=output_dir, config=config)
 
     # Build the file path inside that directory
-    output_path = run_dir / f"optimization_{gaia_id}.json"
+    output_path = run_dir / f"optimization_{file_name(gaia_id, config)}.json"
 
     # Convert numpy types to Python native types for JSON serialization
     serializable_result = {
+        'name': target_name(gaia_id, config),
         'gaia_id': int(gaia_id),
         'status': result.get('status', 'SUCCESS'),
         'timestamp': result.get('timestamp', ''),
@@ -114,6 +116,7 @@ def predict(gaia_id, config, bad_pixel_map, optimize=False, save_results=False,
         processing_time = time.time() - start_time
 
         # Add metadata to result
+        opt_result['name'] = target_name(gaia_id, config)
         opt_result['gaia_id'] = gaia_id
         opt_result['status'] = 'SUCCESS'
         opt_result['timestamp'] = datetime.now().isoformat()
@@ -176,7 +179,7 @@ def predict(gaia_id, config, bad_pixel_map, optimize=False, save_results=False,
     result = {**model.score(comp_selection), 'combined_mag': to_float(comp_selection['combined_mag']),
               **model.details(comp_selection)}
     logger.info(f"\n--- Target at the detector centre ---")
-    logger.info(f"Gaia DR2 ID: {gaia_id}")
+    logger.info(f"Target: {describe_target(gaia_id, config)}")
     logger.info(f"{config['band']} magnitude: {target_mag:.3f}")
     logger.info(f"Effective temperature: {to_float(target_teff):.0f} K")
     logger.info(f"Number of comparison stars: {comp_selection['n_valid']}")
@@ -259,11 +262,12 @@ def main(argv=None):
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
-  # Single target
-  fieldplacer --target 123456789 --optimize --save --viz
+  # Single target, by name or Gaia DR2 ID
+  fieldplacer --target TRAPPIST-1 --optimize --save --viz
+  fieldplacer --target 2635476908753563008 --optimize --save --viz
 
   # Several targets in one field, without comparison stars
-  fieldplacer --group 123456789 234567891 345678912 --absolute --save --viz
+  fieldplacer --group "GJ 3473" "LP 544-12" --absolute --save --viz
 
   # Batch processing: the best position for each target in turn
   fieldplacer --batch targets.txt --optimize --save --viz --map
@@ -281,10 +285,12 @@ Examples:
 
     # Target specification (mutually exclusive)
     target_group = parser.add_mutually_exclusive_group(required=True)
-    target_group.add_argument('--target', type=int, help='Single Gaia DR2 source ID')
-    target_group.add_argument('--group', nargs='+', metavar='ID',
-                              help='Several targets to observe together: their Gaia DR2 source IDs, or a file with '
-                                   'one on each line. Finds the best pointing for all of them')
+    target_group.add_argument('--target', nargs='+', metavar='NAME',
+                              help='A single target: the name of a star or planet, or a Gaia DR2 source ID')
+    target_group.add_argument('--group', nargs='+', metavar='NAME',
+                              help='Several targets to observe together: their names or Gaia DR2 source IDs, or a file '
+                                   'with one on each line. Finds the best pointing for all of them. Put quotes around '
+                                   'names with spaces')
     target_group.add_argument('--batch', type=str, help='File with a list of targets to observe separately')
 
     parser.add_argument('--version', action='version', version=f'fieldplacer {__version__}')
@@ -405,10 +411,14 @@ Examples:
 
     # Single target mode (unchanged)
     elif args.target:
-        gaia_id = args.target
+        (star,) = find_stars([' '.join(args.target)])
+        if star.problem:
+            parser.error(star.problem)
+        use_names([star], config)
+        gaia_id = star.gaia_id
 
         logger.info("\n" + "=" * 60)
-        logger.info(f"PROCESSING TARGET: {gaia_id}")
+        logger.info(f"PROCESSING TARGET: {star.describe() if star.name else gaia_id}")
         logger.info("=" * 60)
 
         # Run centered prediction if requested
@@ -460,14 +470,25 @@ Examples:
 
         # Read target list
         try:
-            gaia_ids = read_target_list(args.batch)
-        except FileNotFoundError as e:
+            targets = read_target_list(args.batch)
+        except (FileNotFoundError, ValueError) as e:
             print(f"Error: {e}")
             return
 
-        if len(gaia_ids) == 0:
-            print("Error: No valid Gaia IDs found in target list")
+        if len(targets) == 0:
+            print("Error: No targets found in target list")
             return
+        stars, seen = [], {}
+        for star in find_stars(targets):
+            if star.gaia_id in seen:
+                print(f"{star.asked} is the same star as {seen[star.gaia_id]}, so it is only processed once")
+                continue
+            if star.gaia_id is not None:
+                seen[star.gaia_id] = star.asked
+                if star.name:
+                    logger.info(star.describe())
+            stars.append(star)
+        use_names(stars, config)
 
         # Create/access batch directory
         batch_dir = get_runs_dir(config) / labelled(f"batch_{date_str}", config)
@@ -499,7 +520,7 @@ Examples:
             completed_ids = read_completed_targets(csv_path, skip_failed=args.skip_failed)
 
             n_completed = len(completed_ids)
-            n_total = len(gaia_ids)
+            n_total = len(stars)
             n_remaining = n_total - n_completed
 
             print(f"\n=== Resume Summary ===")
@@ -513,9 +534,9 @@ Examples:
                 print("Mode: Retrying failed targets")
 
             # Filter target list
-            gaia_ids = [gid for gid in gaia_ids if gid not in completed_ids]
+            stars = [star for star in stars if (star.gaia_id or star.asked) not in completed_ids]
 
-            if len(gaia_ids) == 0:
+            if len(stars) == 0:
                 print("\nAll targets already completed. Nothing to do.")
                 return
 
@@ -528,17 +549,20 @@ Examples:
 
         print(f"\nBatch directory: {batch_dir}")
         print(f"Results CSV: {csv_path}")
-        print(f"Processing {len(gaia_ids)} targets...\n")
+        print(f"Processing {len(stars)} targets...\n")
 
         # Process each target
-        for i, gaia_id in enumerate(gaia_ids, 1):
+        for i, star in enumerate(stars, 1):
+            gaia_id = star.gaia_id
             logger.info("\n" + "=" * 60)
-            logger.info(f"TARGET {i}/{len(gaia_ids)}: {gaia_id}")
+            logger.info(f"TARGET {i}/{len(stars)}: {star.asked}")
             logger.info("=" * 60)
 
             try:
+                if star.problem:
+                    raise ValueError(star.problem)
                 # Create output directory for this target (flat structure)
-                target_output_dir = get_runs_dir(config) / labelled(f"{gaia_id}_{date_str}", config)
+                target_output_dir = get_runs_dir(config) / labelled(f"{file_name(gaia_id, config)}_{date_str}", config)
                 target_output_dir.mkdir(parents=True, exist_ok=True)
 
                 # Run optimization with explicit output directory
@@ -552,20 +576,21 @@ Examples:
                 append_to_batch_csv(csv_path, result)
 
                 if args.verbosity == 0:
-                    print(f"[{i}/{len(gaia_ids)}] {gaia_id} → SUCCESS ({_short_score(result)}, "
+                    print(f"[{i}/{len(stars)}] {star.asked} → SUCCESS ({_short_score(result)}, "
                           f"{result['n_comparison_stars']} comps, {result['processing_time_seconds']:.1f}s)")
                 else:
-                    logger.info(f"✓ Target {gaia_id} completed successfully")
+                    logger.info(f"✓ Target {star.asked} completed successfully")
 
             except Exception as e:
                 # Handle failure
                 if args.verbosity == 0:
-                    print(f"[{i}/{len(gaia_ids)}] {gaia_id} → FAILED ({str(e)[:50]})")
+                    print(f"[{i}/{len(stars)}] {star.asked} → FAILED ({star.problem or str(e)[:50]})")
                 else:
-                    logger.error(f"✗ Target {gaia_id} FAILED: {e}")
+                    logger.error(f"✗ Target {star.asked} FAILED: {e}")
 
                 # Write failure to CSV
                 failed_result = {
+                    'name': star.name,
                     'gaia_id': gaia_id,
                     'status': 'FAILED',
                     'timestamp': datetime.now().isoformat(),

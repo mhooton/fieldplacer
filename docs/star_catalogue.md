@@ -4,7 +4,7 @@ Fieldplacer uses the online Gaia archive, unless you have a local database. The 
 
 For a few targets, the archive is all you need. For long target lists, a local database saves a lot of time.
 
-With a local database, fieldplacer needs no network to choose positions. Set the environment variable `GAIADATABASEPATH` to where it is. `"use_local_db": false` in the [settings file](settings.md#settings-file) goes back to the archive. The database must be in SQLite, with one table for each degree of declination (named `-61_-60`, for example), and these columns:
+With a local database, fieldplacer needs no network to choose positions, unless you give a name that it has not seen before. Set the environment variable `GAIADATABASEPATH` to where it is. `"use_local_db": false` in the [settings file](settings.md#settings-file) goes back to the archive. The database must be in SQLite, with one table for each degree of declination (named `-61_-60`, for example), and these columns:
 
 | Column | Meaning |
 |---|---|
@@ -14,4 +14,4 @@ With a local database, fieldplacer needs no network to choose positions. Set the
 | `teff_gspphot` | Temperature (K) |
 | `j_m` | 2MASS J magnitude |
 
-Give targets by their Gaia DR2 ID. Some stars have a different ID in DR3 or DR4.
+Targets are found by their Gaia DR2 ID, which fieldplacer looks up if you give a [name](names.md). Some stars have a different ID in DR3 or DR4.

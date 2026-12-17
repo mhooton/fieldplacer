@@ -44,6 +44,18 @@
 
 - The usual cause is a `GAIN` that is not in electrons per ADU. The read noise and dark current are then often wrong by the same factor
 
+## "... is more than one star. Choose one of: ..."
+
+- The name is for a pair or a system. Use the name or Gaia DR2 ID of one of the stars listed
+
+## "... was not found in SIMBAD"
+
+- Check how the name is written, with `fieldplacer name`, or give its Gaia DR2 ID. See [](names.md)
+
+## "SIMBAD and its mirrors are not answering"
+
+- Names you have used before still work, and so do Gaia DR2 IDs. Otherwise, try again later
+
 ## "Target star not found in query results"
 
 - Gaia DR2 ID may be incorrect. Some stars have a different ID in DR3 or DR4

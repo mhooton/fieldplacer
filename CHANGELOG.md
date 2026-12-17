@@ -4,6 +4,11 @@
 
 Not released yet.
 
+- Takes the names of stars and planets, as well as Gaia DR2 IDs. Results and pictures are labelled
+  with the names you give. `fieldplacer name` shows which star a name means, or saves one of your own.
+- Target lists can have a name or Gaia ID on each line. In a table, targets with no `GAIA_ID` are now
+  found by their name, rather than left out.
+- A batch only processes each star once, even if it is in the list twice.
 - Finds the best pointing for several targets at once, with `--group`. With `--absolute`, it does
   not need comparison stars.
 - The targets in a group share an exposure time. It can suit the brightest, be fixed, or get the

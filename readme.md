@@ -29,23 +29,23 @@ pip install "fieldplacer[image]"
 fieldplacer setup mycamera --fits image.fits
 ```
 
-Then find the best position for a target, from its Gaia DR2 ID:
+Then find the best position for a target, from its name or Gaia DR2 ID:
 
 ```bash
-fieldplacer --instrument mycamera --target 2635476908753563008 --optimize --save --viz
+fieldplacer --instrument mycamera --target TRAPPIST-1 --optimize --save --viz
 ```
 
 Or for several targets in one field, without comparison stars:
 
 ```bash
-fieldplacer --instrument mycamera --group 604917728138508160 604917831219174528 --absolute --save --viz
+fieldplacer --instrument mycamera --group "GJ 3473" "LP 544-12" --absolute --save --viz
 ```
 
 Both print where to point the telescope, and put the results in `fieldplacer_runs/` in the current folder. The [examples](https://github.com/mhooton/fieldplacer/tree/main/examples) have results for single targets and a group with SPIRIT, the camera that fieldplacer was written for. SPIRIT is used if you do not give `--instrument`.
 
 ## What It Does
 
-1. **Queries Gaia** for the target star and potential comparison stars in the field
+1. **Finds the target in Gaia**, from any name that SIMBAD or the NASA Exoplanet Archive knows, and potential comparison stars in the field
 2. **Applies proper motion corrections** to propagate star positions to the current epoch
 3. **Optimizes target placement** on the detector by:
    - Testing positions across the detector at configurable grid spacing using parallel processing
@@ -62,6 +62,7 @@ Both print where to point the telescope, and put the results in `fieldplacer_run
 The full documentation is at [fieldplacer.readthedocs.io](https://fieldplacer.readthedocs.io):
 
 - [Describe your instrument](https://fieldplacer.readthedocs.io/en/latest/instruments.html), from one of its images or by hand
+- [Naming targets](https://fieldplacer.readthedocs.io/en/latest/names.html), and adding your own names
 - [Several targets at once](https://fieldplacer.readthedocs.io/en/latest/groups.html), their exposure time and dithering
 - [Predicted precision](https://fieldplacer.readthedocs.io/en/latest/precision.html), and how far to trust it
 - [Running it](https://fieldplacer.readthedocs.io/en/latest/running.html), for one target or many

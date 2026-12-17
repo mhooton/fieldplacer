@@ -7,6 +7,7 @@
 | `fieldplacer_runs/` in the current folder | Results. To put them somewhere else, set `runs_dir` in the [settings file](settings.md#settings-file), or the environment variable `FIELDPLACER_RUNS_DIR` |
 | `~/.fieldplacer/instruments/` | Instruments you have described |
 | `~/.fieldplacer/bad_pixel_maps/` | Bad pixel maps you can give by name |
+| `~/.fieldplacer/names.csv` | [Names of targets](names.md#your-own-names) that you have used or added |
 | `~/.fieldplacer/config.json` | [Settings](settings.md#settings-file), if you want to change any |
 
 `~/.fieldplacer` also has files that fieldplacer downloads or makes for itself. To use another folder, set the environment variable `FIELDPLACER_HOME`.

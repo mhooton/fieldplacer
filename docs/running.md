@@ -3,14 +3,15 @@
 ## Single Target Mode
 
 ```bash
-# Basic optimization
-fieldplacer --target 1234567890 --optimize
+# Basic optimization, by name or Gaia DR2 ID
+fieldplacer --target TRAPPIST-1 --optimize
+fieldplacer --target 2635476908753563008 --optimize
 
 # With all outputs
-fieldplacer --target 1234567890 --optimize --save --viz --map
+fieldplacer --target TRAPPIST-1 --optimize --save --viz --map
 
 # Centered prediction (non-optimized), using the same comparison star selection as the optimizer
-fieldplacer --target 1234567890 --centered
+fieldplacer --target TRAPPIST-1 --centered
 ```
 
 ## Several Targets in One Field
@@ -41,17 +42,36 @@ fieldplacer --batch targets.txt --resume 20250120 --optimize --save --viz
 fieldplacer --batch targets.txt --resume 20250120 --skip-failed --optimize
 ```
 
-**Target list format** (space or comma-separated, Gaia ID in 3rd column):
-```
-Sp0000-1245  00002867-1245153 2421137424841635840  0.1193751 -12.7542112 ...
-Sp0000-0533  00003477-0533070 2443091236074493824  0.1449558  -5.5520516 ...
-```
+### Lists of targets
+
+`--batch` and `--group` read the same files, in any of three formats:
+
+1. A [name](names.md) or Gaia DR2 ID on each line:
+   ```
+   TRAPPIST-1
+   GJ 1214
+   4886243456388510720
+   ```
+2. Columns separated by spaces or commas, with the Gaia DR2 ID in the third:
+   ```
+   Sp0000-1245  00002867-1245153 2421137424841635840  0.1193751 -12.7542112 ...
+   Sp0000-0533  00003477-0533070 2443091236074493824  0.1449558  -5.5520516 ...
+   ```
+3. A table with `|` between its columns. IDs are in a column called `GAIA_ID`, and any target without one is found by its name in `NAME` or `OBJECT`:
+   ```
+   | OBJECT     | GAIA_ID             |
+   |------------|---------------------|
+   | TRAPPIST-1 | 2635476908753563008 |
+   | GJ 1214    |                     |
+   ```
+
+Lines that start with `#` are ignored.
 
 ## Command-Line Arguments
 
 **Target Selection (required, mutually exclusive):**
-- `--target GAIA_ID` - Process single target by Gaia DR2 source ID
-- `--group ID [ID ...]` or `--group FILE` - Find the best pointing for several targets together
+- `--target NAME` - Process single target, by [name](names.md) or Gaia DR2 source ID
+- `--group NAME [NAME ...]` or `--group FILE` - Find the best pointing for several targets together
 - `--batch FILE` - Process multiple targets from a file, each with its own position
 
 **Operation Modes:**

@@ -25,6 +25,7 @@ from unittest import mock
 import matplotlib
 matplotlib.use('Agg')
 import numpy as np
+import requests
 import astropy.units as u
 from astropy.coordinates import SkyCoord
 from astropy.io import fits
@@ -37,7 +38,7 @@ SPIRIT_IMAGE = ROOT / 'tests' / 'data' / 'spirit.fits'
 SUPPLIED_MAP = '1_BadPixelMap_20251217.fits'
 
 import fieldplacer
-from fieldplacer import (cli, coordinate_utils, gaia_queries, noise_model, optimization, predict_target_precision,
+from fieldplacer import (cli, coordinate_utils, gaia_queries, names, noise_model, optimization, predict_target_precision,
                          visualization)
 from fieldplacer.bad_pixel_handling import load_bad_pixel_map
 from fieldplacer.comparison_star_selection import calculate_expansion_factor
@@ -87,6 +88,12 @@ class FieldplacerTestCase(unittest.TestCase):
 
     ra, dec = 150.0, -60.5
 
+    def offline(self):
+        """Stand in for the requests package, so that names are never looked up on the network."""
+        return mock.Mock(RequestException=requests.RequestException,
+                         post=mock.Mock(side_effect=requests.ConnectionError('offline')),
+                         get=mock.Mock(side_effect=requests.ConnectionError('offline')))
+
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -104,6 +111,8 @@ class FieldplacerTestCase(unittest.TestCase):
             # Shared by all tests, as these files take a while to make
             mock.patch.object(noise_model, 'mphot_cache_dir', lambda: ROOT / '.mphot_cache'),
             mock.patch.object(visualization.SkyView, 'get_images', side_effect=ConnectionError('offline')),
+            mock.patch.object(names, 'requests', self.offline()),
+            mock.patch.dict(names.SIMBAD_SITES),
             warnings.catch_warnings(),
         ]
         for patch in patches:
@@ -545,7 +554,7 @@ class TestBatch(FieldplacerTestCase):
     def setUp(self):
         super().setUp()
         self.target_list = self.dir / 'targets.txt'
-        self.target_list.write_text(f'a b {TARGET}\n')
+        self.target_list.write_text(f'a b {TARGET:012}\n')
 
     def batch(self, *args, **config_changes):
         return self.run_main('--batch', str(self.target_list), '--optimize', '--save', '--viz', '--map',
@@ -557,7 +566,7 @@ class TestBatch(FieldplacerTestCase):
         batch_dir = self.runs / f'batch_{date}'
         (self.runs / f'batch_{self.today}').rename(batch_dir)
         (batch_dir / f'batch_summary_{self.today}.csv').rename(batch_dir / f'batch_summary_{date}.csv')
-        self.target_list.write_text(f'a b {TARGET}\na b 1000\n')
+        self.target_list.write_text(f'a b {TARGET:012}\na b 000001000\n')
         return batch_dir / f'batch_summary_{date}.csv'
 
     def test_files_go_in_target_folder(self):
@@ -582,7 +591,7 @@ class TestBatch(FieldplacerTestCase):
         self.batch('--bad-pixel-map', SUPPLIED_MAP)
         metadata = json.loads((self.runs / f'batch_{self.today}' / 'batch_metadata.json').read_text())
         self.assertEqual(metadata['bad_pixel_map'], SUPPLIED_MAP)
-        self.target_list.write_text(f'a b {TARGET}\na b 1000\n')
+        self.target_list.write_text(f'a b {TARGET:012}\na b 000001000\n')
         self.assertIn(f"Using: {DATA_DIR / 'bad_pixel_maps' / SUPPLIED_MAP}", self.batch('--resume', self.today))
 
     def test_resume_stops_if_bad_pixel_map_is_missing(self):

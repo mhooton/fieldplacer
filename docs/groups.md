@@ -3,7 +3,7 @@
 To observe several targets in one field, give them together with `--group`. Fieldplacer finds the one pointing that suits them best:
 
 ```bash
-fieldplacer --group 604917728138508160 604917831219174528 604920962249663360 --save --viz
+fieldplacer --group "GJ 3473" "LP 544-12" --save --viz
 fieldplacer --group cluster.txt --save --viz
 ```
 
@@ -17,16 +17,16 @@ By default, it assumes differential photometry and looks for comparison stars fo
 
 ## The list of targets
 
-Give Gaia DR2 IDs on the command line, or a file with one on each line. A second column can give a target's **weight**, which is how many ordinary targets it is worth. Without one, a target counts as 1:
+Give [names](names.md) or Gaia DR2 IDs on the command line, or a file with one on each line. After a comma, you can give a target's **weight**, which is how many ordinary targets it is worth. Without one, a target counts as 1:
 
 ```
-# Gaia DR2 ID       weight
-604917728138508160  3
-604917831219174528
+# name or Gaia DR2 ID, weight
+GJ 3473, 3
+LP 544-12
 604920962249663360
 ```
 
-Lists made for `--batch` work too. In a table with `|` between its columns, the IDs must be in a column called `GAIA_ID`, and weights can be in one called `WEIGHT`.
+Any [list for `--batch`](running.md#lists-of-targets) works too. In a table, weights can be in a column called `WEIGHT`.
 
 ## How the pointing is chosen
 

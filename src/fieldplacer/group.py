@@ -27,15 +27,16 @@ from pathlib import Path
 import numpy as np
 
 from .bad_pixel_handling import BadPixels
-from .batch_processing import _is_pipe_delimited
 from .blends import find_blended_stars_of_group, star_width
 from .comparison_star_selection import aperture_on_detector, magnitude_limits
 from .coordinate_utils import find_detector_centers, offset_to_sky, propagate_to_now, sky_to_offset, star_pixels
 from .dither import dither_pattern, separations
 from .gaia_queries import get_group_properties, get_stars_around
+from .names import find_stars, use_names
 from .noise_model import MphotNoise
 from .paths import short_path
-from .utils import create_run_directory
+from .target_lists import find_list, read_rows
+from .utils import create_run_directory, safe_name, target_name
 
 logger = logging.getLogger(__name__)
 
@@ -58,65 +59,67 @@ PARTLY_CLEAN = 'partly clean'  # only at some positions of a dither
 
 # --- The list of targets ---
 
-def read_group(arguments):
+def read_group(arguments, config=None):
     """
-    Read the targets of a group.
+    Read the targets of a group, and find the Gaia IDs of any that are given by name.
 
     Args:
-        arguments: Gaia DR2 source IDs, or a single path to a file. Each line of the file has an ID, then
-                   optionally a weight. It can also be a target list for --batch, with the ID in the third
-                   column, or a table with | between its columns. A table needs a GAIA_ID column, and can
-                   have a WEIGHT column.
+        arguments: Names or Gaia DR2 IDs, or a single path to a file. The formats that it can have are
+                   described in target_lists.py.
+        config: Configuration dictionary. The names are put in it, to label the results with.
 
     Returns:
-        name: For the results: the name of the file, or the first ID
-        targets: Dictionary of source_id: weight, in the order given
+        name: For the results: the name of the file, or the first target
+        targets: Dictionary of Gaia DR2 source_id: weight, in the order given
 
     Raises:
         FileNotFoundError, ValueError: With a message suitable for showing to the user
     """
-    if all(str(argument).isdigit() for argument in arguments):
-        name, rows = str(arguments[0]), [(argument, None) for argument in arguments]
-    elif len(arguments) > 1:
-        raise ValueError(f"Give either Gaia DR2 IDs or one file: {' '.join(map(str, arguments))}")
+    files = [argument for argument in arguments if _is_path(argument)]
+    if files and len(arguments) > 1:
+        raise ValueError(f"Give either names and Gaia DR2 IDs, or one file: {' '.join(map(str, arguments))}")
+    if files:
+        path = find_list(files[0])
+        name, rows = path.stem, read_rows(path)
     else:
-        path = Path(arguments[0]).expanduser()
-        if not path.is_file():
-            raise FileNotFoundError(f"Target list not found: {path}")
-        name, rows = path.stem, _read_rows(path)
-
-    targets = {}
-    for gaia_id, weight in rows:
-        try:
-            gaia_id, weight = int(gaia_id), float(weight or 1)
-            if not (gaia_id > 0 and 0 < weight < np.inf):
-                raise ValueError
-        except (TypeError, ValueError):
-            raise ValueError(f"Expected a Gaia DR2 ID, then optionally a weight greater than 0, but found: "
-                             f"{gaia_id or '(no ID)'} {weight or ''}") from None
-        if gaia_id in targets:
-            raise ValueError(f"Target {gaia_id} is in the list twice")
-        targets[gaia_id] = weight
-    if not targets:
+        name, rows = str(arguments[0]), [(str(argument), None) for argument in arguments]
+    if not rows:
         raise ValueError(f"No targets found in {arguments[0]}")
+
+    weights = []
+    for target, weight in rows:
+        try:
+            weights.append(float(weight or 1))
+        except ValueError:
+            weights.append(np.nan)
+        if not 0 < weights[-1] < np.inf:
+            raise ValueError(f"Expected a name or Gaia DR2 ID, then optionally a weight greater than 0, but found: "
+                             f"{target} {weight}")
+
+    stars = find_stars([target for target, _ in rows])
+    problems = [star.problem for star in stars if star.problem]
+    if problems:
+        if not files and any(argument.isalpha() or len(argument) < 9 and argument.isdigit() for argument in arguments):
+            problems.append('Names with spaces need quotes, such as --group "GJ 1214" "GJ 3473"')
+        raise ValueError('\n'.join(problems))
+    targets, seen = {}, {}
+    for star, weight in zip(stars, weights):
+        if star.gaia_id in targets:
+            both = f"{seen[star.gaia_id]} and {star.asked}"
+            raise ValueError(f"Target {star.asked} is in the list twice" if seen[star.gaia_id] == star.asked else
+                             f"{both} are the same star, Gaia DR2 {star.gaia_id}")
+        targets[star.gaia_id], seen[star.gaia_id] = weight, star.asked
+        if star.name:
+            logger.info(star.describe())
+    if config is not None:
+        use_names(stars, config)
     return name, targets
 
 
-def _read_rows(path):
-    """Read the ID and weight from each line of a file, as text. The weight is None if it is not given."""
-    lines = [line.strip() for line in path.read_text().splitlines()]
-    lines = [line for line in lines if line and not line.startswith('#')]
-    if not _is_pipe_delimited(path):
-        rows = [line.replace(',', ' ').split() for line in lines]
-        return [(row[2], None) if len(row) > 2 else (row[0], row[1] if len(row) == 2 else None) for row in rows]
-
-    table = [[cell.strip() for cell in line.strip('|').split('|')] for line in lines if line.strip('|-+ \t')]
-    header = table[0]
-    if 'GAIA_ID' not in header:
-        raise ValueError(f"{path} has no GAIA_ID column")
-    columns = [header.index(column) if column in header else None for column in ('GAIA_ID', 'WEIGHT')]
-    return [tuple(row[column] if column is not None and column < len(row) else None for column in columns)
-            for row in table[1:]]
+def _is_path(argument):
+    """Check whether the user means a file, even if it does not exist, rather than a name."""
+    path = Path(argument).expanduser()
+    return path.is_file() or path.suffix.casefold() in ('.txt', '.csv', '.dat', '.tsv', '.md', '.list')
 
 
 # --- Exposure times ---
@@ -536,7 +539,7 @@ def optimize_group(targets, config, bad_pixel_map, absolute=False, exposure=None
     search = Search(ra, dec, weights, exposures, config, bad_pixel_map, exposure == 'most', pattern)
     bin_minutes = float(noise.exposure['bin_minutes']) if noise else None
     if noise:
-        _show_exposures(exposures, ids, snr_needed, bin_minutes)
+        _show_exposures(exposures, [target_name(i, config) or str(i) for i in ids], snr_needed, bin_minutes)
 
     x, y = search.grid()
     logger.info(f"\nTesting {len(x)} {f'places for the dither of {dither} positions' if dither else 'pointings'} "
@@ -636,7 +639,8 @@ def _describe(search, exposures, comparisons, noise, x, y, time, ids, properties
                          for k in range(len(on))])
         status, seen = _overall(statuses[i]), on[:, i]
         star = {
-            'gaia_id': int(gaia_id), 'weight': float(search.weights[i]), 'status': status,
+            'name': target_name(gaia_id, search.config), 'gaia_id': int(gaia_id),
+            'weight': float(search.weights[i]), 'status': status,
             'x': float(px[0, i]), 'y': float(py[0, i]),
             'ra': float(search.ra[i]), 'dec': float(search.dec[i]),
             'mag': float(target['mag']), 'teff': float(target['teff_val']),
@@ -726,22 +730,25 @@ def _overall(statuses):
 
 # --- Messages and files ---
 
-def _show_exposures(exposures, ids, snr_needed, bin_minutes):
+def _show_exposures(exposures, names, snr_needed, bin_minutes):
     """Show what each exposure time would mean for the targets, wherever they are on the detector."""
     logger.info(f"\n--- Exposure Times (SNR in {bin_minutes:g} min) ---")
-    logger.info(f"{'Time (s)':>9}  {'Suits target':<20}{'Too bright':>11}{'Lowest SNR':>12}{'Highest SNR':>13}"
+    width = max(20, *map(len, names))
+    logger.info(f"{'Time (s)':>9}  {'Suits target':<{width}}{'Too bright':>11}{'Lowest SNR':>12}{'Highest SNR':>13}"
                 + (f"{f'Reach {snr_needed:g}':>14}" if snr_needed else ''))
     for t, time in enumerate(exposures.times):
         usable = exposures.snr[t][~exposures.too_bright[t]]
         low, high = (f"{usable.min():.0f}", f"{usable.max():.0f}") if len(usable) else ('-', '-')
-        suits = '(fixed)' if exposures.set_by[t] is None else str(ids[exposures.set_by[t]])
-        logger.info(f"{time:>9.3g}  {suits:<20}{exposures.too_bright[t].sum():>11}{low:>12}{high:>13}"
+        suits = '(fixed)' if exposures.set_by[t] is None else names[exposures.set_by[t]]
+        logger.info(f"{time:>9.3g}  {suits:<{width}}{exposures.too_bright[t].sum():>11}{low:>12}{high:>13}"
                     + (f"{exposures.good[t].sum():>14}" if snr_needed else ''))
 
 
 def _show_result(result, config):
     """Show the chosen pointing and what happens to each target."""
     dither = result.get('dither')
+    names = {star['gaia_id']: star['name'] or str(star['gaia_id']) for star in result['targets']}
+    width = max(20, *(len(name) + 2 for name in names.values()))
     logger.info(f"\n=== Best {'Place for the Dither' if dither else 'Pointing'} ===")
     if dither:
         logger.info(f"Targets observed cleanly at every position: {result['n_clean']} of {result['n_targets']}")
@@ -756,19 +763,19 @@ def _show_result(result, config):
         logger.info(f"Exposure time: {result['exposure_time_s']:.3g} s")
     logger.info(f"Distance from the closest target to a bad pixel or edge: {result['distance_to_hazard']:.1f} pixels\n")
     if dither:
-        _show_positions(dither)
+        _show_positions(dither, names[dither['target_followed']])
         spare = result['distance_to_hazard'] - config['aperture']['radius_pixels']
         if dither['n_clean_observations']:
             logger.info(f"For these to stay clean, each must be accurate to {spare:.1f} pixels "
                         f"({spare * config['detector']['pixel_scale_arcsec']:.1f} arcsec).\n")
 
     has_noise, has_stars = result['exposure_time_s'] is not None, not result['absolute']
-    logger.info(f"{'Gaia DR2 ID':<20}{'X':>8}{'Y':>8}{config['band']:>8}" + (f"{'SNR':>8}" if has_noise else '')
+    logger.info(f"{'Target' if any(star['name'] for star in result['targets']) else 'Gaia DR2 ID':<{width}}{'X':>8}{'Y':>8}{config['band']:>8}" + (f"{'SNR':>8}" if has_noise else '')
                 + (f"{'Comp. stars':>13}" if has_stars else '') + (f"{'Precision':>11}" if has_stars and has_noise else '')
                 + '  Status')
     for star in result['targets']:
         on = star['status'] != OFF
-        line = f"{star['gaia_id']:<20}" + (f"{star['x']:>8.1f}{star['y']:>8.1f}" if on else f"{'-':>8}{'-':>8}")
+        line = f"{names[star['gaia_id']]:<{width}}" + (f"{star['x']:>8.1f}{star['y']:>8.1f}" if on else f"{'-':>8}{'-':>8}")
         line += f"{star['mag']:>8.2f}"
         if has_noise:
             line += f"{star['snr']:>8.0f}" if on and star['status'] != TOO_BRIGHT else f"{'-':>8}"
@@ -792,13 +799,13 @@ def _show_result(result, config):
     if (dither['n_clean_observations'] if dither else result['n_clean']) == 0:
         logger.warning("WARNING: no target can be observed cleanly. This is the pointing that loses the least.")
     if has_stars:
-        alone = [str(star['gaia_id']) for star in result['targets']
+        alone = [names[star['gaia_id']] for star in result['targets']
                  if star['status'] == CLEAN and star['n_comparison_stars'] == 0]
         if alone:
             logger.warning(f"WARNING: no usable comparison stars for {', '.join(alone)}")
     for star in result['targets']:
         if star['status'] == TOO_BRIGHT and star['fill'] >= 1:
-            logger.warning(f"WARNING: target {star['gaia_id']} would fill its brightest pixel to {star['fill']:.1f} "
+            logger.warning(f"WARNING: target {names[star['gaia_id']]} would fill its brightest pixel to {star['fill']:.1f} "
                            f"times the level where it saturates, which could spoil any targets close to it")
     if config['detector'].get('flips_at_meridian'):
         other_side = 'without --rotate' if config.get('rotate_deg') else 'with --rotate 180'
@@ -806,9 +813,9 @@ def _show_result(result, config):
                        f"on one side of it. Run again {other_side} for the other side.")
 
 
-def _show_positions(dither):
+def _show_positions(dither, followed):
     """Show where to point for each position of a dither, and the pixels that one of the targets falls on."""
-    logger.info(f"--- Positions (X and Y are for target {dither['target_followed']}) ---")
+    logger.info(f"--- Positions (X and Y are for target {followed}) ---")
     logger.info(f"{'':>3}{'RA (deg)':>13}{'Dec (deg)':>12}{'East (arcsec)':>15}{'North (arcsec)':>16}{'X':>8}{'Y':>8}"
                 f"{'Clean':>7}")
     for number, position in enumerate(dither['positions'], 1):
@@ -849,20 +856,20 @@ def run_group(arguments, config, bad_pixel_map, absolute=False, exposure=None, s
     Returns:
         Dictionary of results
     """
-    name, targets = read_group(arguments)
+    name, targets = read_group(arguments, config)
     start = datetime.now()
     result = optimize_group(targets, config, bad_pixel_map, absolute, exposure, snr_needed, dither, dither_step)
     result = {'name': name, 'timestamp': start.isoformat(), **result,
               'processing_time_seconds': (datetime.now() - start).total_seconds()}
     if save_results or create_viz:
-        output_dir = create_run_directory(f'group_{name}', output_dir=output_dir, config=config)
+        output_dir = create_run_directory(f'group_{safe_name(name)}', output_dir=output_dir, config=config)
     if save_results:
-        path = output_dir / f'group_{name}.json'
+        path = output_dir / f'group_{safe_name(name)}.json'
         path.write_text(json.dumps(result, indent=2) + '\n')
         logger.info(f"\nResults saved to: {path}")
     if create_viz:
         from .visualization import create_group_visualization
-        path = output_dir / f'group_{name}.png'
+        path = output_dir / f'group_{safe_name(name)}.png'
         create_group_visualization(result, config, bad_pixel_map, path)
         logger.info(f"Picture saved to: {path}")
     return result
