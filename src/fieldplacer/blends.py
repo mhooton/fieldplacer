@@ -20,6 +20,18 @@ MOFFAT_BETA = 2.5
 SEARCH_WIDTHS = 8
 
 
+def star_width(config):
+    """Width of stars (FWHM) in arcseconds. An aperture is usually about 1.5 times this, if the profile has none."""
+    radius = config['aperture']['radius_pixels'] * config['detector']['pixel_scale_arcsec']
+    return config.get('conditions', {}).get('seeing_arcsec') or radius / 1.5
+
+
+def brightness(distance, fwhm):
+    """Light per unit area at a distance from the centre of a star, as a fraction of all its light."""
+    core = fwhm / (2 * np.sqrt(2 ** (1 / MOFFAT_BETA) - 1))
+    return (1 + (distance / core) ** 2) ** -MOFFAT_BETA * (MOFFAT_BETA - 1) / (np.pi * core ** 2)
+
+
 def light_in_aperture(distance, radius, fwhm):
     """
     Fraction of a star's light that falls in an aperture that may not be centred on it.
@@ -29,14 +41,12 @@ def light_in_aperture(distance, radius, fwhm):
         radius: Of the aperture, in the same units
         fwhm: Width of the star, in the same units
     """
-    core = fwhm / (2 * np.sqrt(2 ** (1 / MOFFAT_BETA) - 1))
     # Add up the light at the centres of a grid of small squares that covers the aperture
     step = min(radius, fwhm) / 20
     side = np.arange(-radius + step / 2, radius, step)
     x, y = np.meshgrid(side, side)
     inside = np.hypot(x, y) <= radius
-    brightness = (1 + (np.hypot(x[inside] - distance, y[inside]) / core) ** 2) ** -MOFFAT_BETA
-    return float(np.sum(brightness) * step ** 2 * (MOFFAT_BETA - 1) / (np.pi * core ** 2))
+    return float(np.sum(brightness(np.hypot(x[inside] - distance, y[inside]), fwhm)) * step ** 2)
 
 
 def find_blended_stars(gaia_id, target, config):
@@ -55,22 +65,48 @@ def find_blended_stars(gaia_id, target, config):
         List of dictionaries, one for each star, with the most important first. None if it was not
         possible to check.
     """
-    if target['g_mag'] is None:
-        logger.warning("Stars close to the target were not checked, as it has no Gaia G magnitude")
-        return None
+    return find_blended_stars_of_group([gaia_id], [target], config)[0]
+
+
+def find_blended_stars_of_group(gaia_ids, targets, config):
+    """
+    Find stars that put light in the aperture of each of several targets, and warn about them.
+
+    Args: As for find_blended_stars, with a list of each
+
+    Returns:
+        List of results, one for each target, as for find_blended_stars
+    """
     radius = config['aperture']['radius_pixels'] * config['detector']['pixel_scale_arcsec']
-    # An aperture is usually about 1.5 times the width of stars, if the profile does not give it
-    fwhm = config.get('conditions', {}).get('seeing_arcsec') or radius / 1.5
-    ra, dec = propagate_to_now(target)
+    fwhm = star_width(config)
+    positions = [propagate_to_now(target) for target in targets]
     # The search uses catalogue positions, and a companion that moves with the target has moved as far since then
-    moved = np.hypot(target['pmra'], target['pmdec']) / 1000 * abs(get_current_julian_year() - target['ref_epoch'])
+    moved = [np.hypot(target['pmra'], target['pmdec']) / 1000 * abs(get_current_julian_year() - target['ref_epoch'])
+             for target in targets]
     try:
-        stars = get_nearby_stars(gaia_id, ra, dec, (radius + SEARCH_WIDTHS * fwhm + moved) / 3600,
-                                 config.get('use_local_db', True))
+        nearby = get_nearby_stars(gaia_ids, *zip(*positions),
+                                  [(radius + SEARCH_WIDTHS * fwhm + distance) / 3600 for distance in moved],
+                                  config.get('use_local_db', True))
     except Exception as error:  # the Gaia archive can fail in many ways, and this is only for information
         logger.warning(f"Stars close to the target could not be checked: {error}")
-        return None
+        return [None] * len(targets)
+    return [_find_blended(gaia_id, target, stars, *position, radius, fwhm)
+            for gaia_id, target, stars, position in zip(gaia_ids, targets, nearby, positions)]
 
+
+def _find_blended(gaia_id, target, stars, ra, dec, radius, fwhm):
+    """
+    Find which stars in a table matter to a target, and warn about them.
+
+    Args:
+        gaia_id, target: As for find_blended_stars
+        stars: Table from gaia_queries.get_nearby_stars
+        ra, dec: Current position of the target (degrees)
+        radius, fwhm: Of the aperture and stars (arcsec)
+    """
+    if target['g_mag'] is None:
+        logger.warning(f"Stars close to target {gaia_id} were not checked, as it has no Gaia G magnitude")
+        return None
     centred = light_in_aperture(0, radius, fwhm)
     blended = []
     for star in stars:

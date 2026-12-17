@@ -33,6 +33,8 @@
    - Best (minimum) predicted precision
    - If tied (within 1%): maximum distance to nearest hazard (bad pixels or edges)
 
+For several targets at once, every pointing that puts any of them on the detector is considered, and [they are ranked differently](groups.md#how-the-pointing-is-chosen).
+
 ## Pointing
 
 To put the target on the optimal pixel, point the detector center at `detector_center_ra`, `detector_center_dec`. This works at any declination. The calculation assumes the detector keeps the same angle to north, wherever the telescope points, as in the instrument's profile.

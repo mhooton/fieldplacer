@@ -2,7 +2,9 @@ from pathlib import Path
 
 import numpy as np
 from scipy.ndimage import distance_transform_edt
+from scipy.spatial import cKDTree
 
+from .blends import brightness, light_in_aperture
 from .fits_reader import find_image
 
 
@@ -132,3 +134,56 @@ def distance_to_nearest_hazard(x, y, bad_pixel_map, det_width, det_height, edge_
 
     # Return the minimum of the two distances (nearest hazard)
     return min(dist_to_edge, dist_to_bad_pixel)
+
+
+class BadPixels:
+    """
+    A bad pixel map that can be checked at many positions at once.
+
+    This gives the same results as aperture_contains_bad_pixels and distance_to_nearest_hazard.
+    """
+
+    def __init__(self, bad_pixel_map):
+        self.from_centers = distance_to_bad_pixels(bad_pixel_map)
+        y, x = np.nonzero(bad_pixel_map)
+        self.positions = np.column_stack([x, y])
+        self.tree = cKDTree(self.positions) if len(x) else None
+
+    def distance(self, x, y):
+        """Get the distance (pixels) from each position to the nearest bad pixel. It is infinite if there are none."""
+        if self.tree is None:
+            return np.full(np.shape(x), np.inf)
+        return self.tree.query(np.column_stack([x, y]))[0]
+
+    def clean(self, x, y, radius):
+        """Check which circular apertures contain no bad pixels. Their centres must be on the detector."""
+        nearest = self.from_centers[np.rint(y).astype(int), np.rint(x).astype(int)]
+        clean = nearest > radius
+        # The centre of the nearest pixel is up to 0.71 pixels away, so check again if that could matter
+        unsure = np.abs(nearest - radius) < 0.75
+        clean[unsure] = self.distance(x[unsure], y[unsure]) > radius
+        return clean
+
+    def light(self, x, y, radius, fwhm):
+        """
+        Estimate how much of a star's light in its aperture falls on bad pixels.
+
+        Args:
+            x, y: Arrays of positions of the star (pixels)
+            radius: Of the aperture (pixels)
+            fwhm: Width of the star (pixels)
+
+        Returns:
+            Array of fractions
+        """
+        fractions = np.zeros(len(x))
+        if self.tree is None or len(x) == 0:
+            return fractions
+        # Average over each pixel, as a sharp star's light changes a lot within one
+        parts = (np.arange(5) - 2) / 5
+        across, up = (part.ravel() for part in np.meshgrid(parts, parts))
+        for i, pixels in enumerate(self.tree.query_ball_point(np.column_stack([x, y]), radius)):
+            if pixels:
+                dx, dy = (self.positions[pixels] - (x[i], y[i])).T
+                fractions[i] = brightness(np.hypot(dx[:, None] + across, dy[:, None] + up), fwhm).mean(axis=1).sum()
+        return np.minimum(fractions / light_in_aperture(0, radius, fwhm), 1.0)

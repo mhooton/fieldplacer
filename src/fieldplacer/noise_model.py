@@ -387,10 +387,15 @@ class MphotNoise:
         return np.sqrt(reference_budget['Star'] ** 2 * fainter + reference_budget['Scintillation'] ** 2
                        + background * fainter ** 2)
 
-    def saturation_time(self, rate):
-        """Exposure time (s) that saturates the brightest pixel of a star. rate can be an array."""
+    def saturation_time(self, rate, fill=1.0):
+        """Exposure time (s) that fills the brightest pixel of a star to a level. rate can be an array."""
         return self.mphot.integration_time(self.sky['seeing'], rate, self.sky_rate, self.props['N_dc'],
-                                           self.props['plate_scale'], self.props['well_depth'], 1.0)
+                                           self.props['plate_scale'], self.props['well_depth'], fill)
+
+    def best_exposure_time(self, rate):
+        """Exposure time (s) that suits a star, within the profile's limits. rate can be an array."""
+        return np.clip(self.saturation_time(rate, self.props['well_fill']),
+                       self.props['min_exp'], self.props['max_exp'])
 
 
 def ensemble_noise(rates, noises):

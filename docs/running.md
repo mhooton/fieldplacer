@@ -13,6 +13,18 @@ fieldplacer --target 1234567890 --optimize --save --viz --map
 fieldplacer --target 1234567890 --centered
 ```
 
+## Several Targets in One Field
+
+```bash
+# Differential photometry of every target in a list
+fieldplacer --group cluster.txt --save --viz
+
+# Absolute photometry, with the exposure time that gets the most targets to an SNR of 400
+fieldplacer --group cluster.txt --absolute --exposure most --snr 400 --save --viz
+```
+
+See [](groups.md).
+
 ## Batch Processing Mode
 
 ```bash
@@ -36,7 +48,8 @@ Sp0000-0533  00003477-0533070 2443091236074493824  0.1449558  -5.5520516 ...
 
 **Target Selection (required, mutually exclusive):**
 - `--target GAIA_ID` - Process single target by Gaia DR2 source ID
-- `--batch FILE` - Process multiple targets from a file
+- `--group ID [ID ...]` or `--group FILE` - Find the best pointing for several targets together
+- `--batch FILE` - Process multiple targets from a file, each with its own position
 
 **Operation Modes:**
 - `--optimize` - Run position optimization (recommended)
@@ -44,6 +57,13 @@ Sp0000-0533  00003477-0533070 2443091236074493824  0.1449558  -5.5520516 ...
 - `--save` - Save results to JSON file
 - `--viz` - Create sky survey visualization with optimal positioning
 - `--map` - Create precision map showing precision across detector
+
+**Group Options:**
+- `--absolute` - Absolute photometry, without comparison stars
+- `--exposure {brightest,most,SECONDS}` - How to set the exposure time that the targets share
+- `--snr SNR` - Only count targets that reach this signal-to-noise ratio
+
+`--optimize` is not needed with `--group`. `--centered` and `--map` do not work with it.
 
 **Batch Resume Options:**
 - `--resume YYYYMMDD` - Resume batch from specified date (e.g., `--resume 20250120`)

@@ -15,13 +15,14 @@ logger = logging.getLogger(__name__)
 from . import __version__
 from .blends import find_blended_stars
 from .config import load_config
-from .bad_pixel_handling import load_bad_pixel_map
+from .bad_pixel_handling import aperture_contains_bad_pixels, load_bad_pixel_map
 from .comparison_star_selection import (calculate_expansion_factor, magnitude_limits, select_comparison_stars,
                                        stars_in_magnitude_range)
 from .coordinate_utils import create_wcs, propagate_to_now, sky_to_pixel
 from .batch_processing import (read_target_list, save_batch_metadata, initialize_batch_csv, append_to_batch_csv,
                               load_and_validate_batch_metadata, read_completed_targets)
 from .gaia_queries import get_field_jmag, get_target_properties
+from .group import EXPOSURE_RULES, run_group
 from .optimization import optimize_target_position
 from .paths import find_file, get_runs_dir, short_path
 from .instrument_profile import PRECISION_MODELS, available_instruments
@@ -162,6 +163,9 @@ def predict(gaia_id, config, bad_pixel_map, optimize=False, save_results=False,
     # Select comparison stars as the optimiser does, with the target at the detector centre
     center_x = config['detector']['width_pixels'] / 2.0
     center_y = config['detector']['height_pixels'] / 2.0
+    if aperture_contains_bad_pixels(center_x, center_y, config['aperture']['radius_pixels'], bad_pixel_map):
+        logger.warning("WARNING: there are bad pixels in the target's aperture at the detector centre, which the "
+                       "prediction does not include. Use --optimize to find a position without any.")
     target_ra, target_dec = propagate_to_now(target)
     wcs_obj = create_wcs(target_ra, target_dec, center_x, center_y, config)
     comp_x, comp_y = sky_to_pixel(comp_stars['ra'], comp_stars['dec'], wcs_obj)
@@ -209,17 +213,50 @@ def _load_and_describe_map(config):
     return bad_pixel_map
 
 
+def _exposure(text):
+    """Read the --exposure option: a rule, or a number of seconds."""
+    if text in EXPOSURE_RULES:
+        return text
+    try:
+        seconds = float(text)
+    except ValueError:
+        seconds = np.nan
+    if not 0 < seconds < np.inf:
+        raise argparse.ArgumentTypeError(f"'{text}' is not {', '.join(EXPOSURE_RULES)} or a number of seconds")
+    return seconds
+
+
+def _check_group_options(parser, args):
+    """Stop if options were given that do not work together, rather than ignoring some of them."""
+    if args.group:
+        unused = [name for name in ('centered', 'map', 'resume', 'skip_failed', 'force_config') if getattr(args, name)]
+        if unused:
+            parser.error(f"--{unused[0].replace('_', '-')} does not work with --group")
+        if args.exposure == 'most' and args.snr is None:
+            parser.error("--exposure most also needs --snr, the signal-to-noise ratio that each target needs")
+        if args.snr is not None and not 0 < args.snr < np.inf:
+            parser.error("--snr must be greater than 0")
+    else:
+        unused = [name for name in ('absolute', 'exposure', 'snr') if getattr(args, name) not in (None, False)]
+        if unused:
+            parser.error(f"--{unused[0]} needs --group, which can also be used for a single target")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         prog='fieldplacer',
-        description='Predict photometric precision, and find the best position on the detector for a target',
+        description='Predict photometric precision, and find the best position on the detector for a target, or for '
+                    'several at once',
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
   # Single target
   fieldplacer --target 123456789 --optimize --save --viz
 
-  # Batch processing
+  # Several targets in one field, without comparison stars
+  fieldplacer --group 123456789 234567891 345678912 --absolute --save --viz
+
+  # Batch processing: the best position for each target in turn
   fieldplacer --batch targets.txt --optimize --save --viz --map
 
   # Resume batch from specific date
@@ -236,7 +273,10 @@ Examples:
     # Target specification (mutually exclusive)
     target_group = parser.add_mutually_exclusive_group(required=True)
     target_group.add_argument('--target', type=int, help='Single Gaia DR2 source ID')
-    target_group.add_argument('--batch', type=str, help='File with a list of targets')
+    target_group.add_argument('--group', nargs='+', metavar='ID',
+                              help='Several targets to observe together: their Gaia DR2 source IDs, or a file with '
+                                   'one on each line. Finds the best pointing for all of them')
+    target_group.add_argument('--batch', type=str, help='File with a list of targets to observe separately')
 
     parser.add_argument('--version', action='version', version=f'fieldplacer {__version__}')
 
@@ -246,6 +286,18 @@ Examples:
     parser.add_argument('--save', action='store_true', help='Save results to JSON')
     parser.add_argument('--viz', action='store_true', help='Create visualization')
     parser.add_argument('--map', action='store_true', help='Create precision map')
+
+    # Groups
+    group_options = parser.add_argument_group('several targets in one field (with --group)')
+    group_options.add_argument('--absolute', action='store_true',
+                               help='Absolute photometry: do not use comparison stars')
+    group_options.add_argument('--exposure', type=_exposure, default=None, metavar='{brightest,most,SECONDS}',
+                               help='Exposure time: the one that suits the brightest target on the detector, the one '
+                                    'that gets the most targets to the SNR given by --snr, or a number of seconds. '
+                                    "Default: the fixed time in the instrument's profile, or else brightest")
+    group_options.add_argument('--snr', type=float, default=None, metavar='SNR',
+                               help="Only count targets that reach this signal-to-noise ratio in the profile's "
+                                    'exposure.bin_minutes (10 minutes, unless you changed it)')
 
     # Output verbosity
     parser.add_argument('--verbosity', type=int, choices=[0, 1, 2], default=None,
@@ -279,6 +331,7 @@ Examples:
                              'the other side of the meridian on mounts that flip')
 
     args = parser.parse_args(argv)
+    _check_group_options(parser, args)
 
     # Set verbosity default based on mode
     if args.verbosity is None:
@@ -318,8 +371,21 @@ Examples:
         except (OSError, ValueError) as error:
             parser.error(str(error))
 
+    # Several targets at once
+    if args.group:
+        if args.absolute:
+            config['run_label'] = '_'.join(filter(None, [config['run_label'], 'absolute']))
+        try:
+            result = run_group(args.group, config, bad_pixel_map, absolute=args.absolute, exposure=args.exposure,
+                               snr_needed=args.snr, save_results=args.save, create_viz=args.viz)
+        except (FileNotFoundError, ValueError) as error:
+            parser.error(str(error))
+        if args.verbosity == 0:
+            print(f"{result['name']} → {result['n_clean']} of {result['n_targets']} targets, "
+                  f"RA={result['detector_center_ra']:.6f}, Dec={result['detector_center_dec']:.6f}")
+
     # Single target mode (unchanged)
-    if args.target:
+    elif args.target:
         gaia_id = args.target
 
         logger.info("\n" + "=" * 60)

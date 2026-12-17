@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0
+
+Not released yet.
+
+- Finds the best pointing for several targets at once, with `--group`. With `--absolute`, it does
+  not need comparison stars.
+- The targets in a group share an exposure time. It can suit the brightest, be fixed, or get the
+  most targets to a signal-to-noise ratio that you choose.
+- Warns if a target at the detector centre would have bad pixels in its aperture.
+
 ## 0.1.0
 
 Released on 17 December 2026.

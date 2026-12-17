@@ -54,6 +54,27 @@ Creates directory: `fieldplacer_runs/{gaia_id}_{YYYYMMDD}/`
 
 The directory name also has any `--instrument`, `--precision` and `--rotate` options. The JSON file also has the instrument, precision model, catalogue band, target magnitude in that band, the comparison stars' Gaia IDs and any stars that put light in the target's aperture, plus the exposure time and sources of noise for `mphot`. `precision` is `null` for `ranking`.
 
+## Several Targets in One Field
+Creates directory: `fieldplacer_runs/group_{name}_{YYYYMMDD}/`, where the name is that of the target list, or the first ID. `_absolute` is added for absolute photometry.
+
+**1. Results JSON** (`group_{name}.json`)
+- `detector_center_ra`, `detector_center_dec` - Where to point the detector center (degrees)
+- `n_clean`, `n_on_detector`, `n_targets` - How many targets are observed cleanly, are on the detector, and were asked for
+- `exposure_time_s`, `exposure_set_by` - Exposure time, and the target that it suits
+- `exposure_choices` - The SNR of each target at every exposure time that was considered
+- `distance_to_hazard` - From the closest target to a bad pixel or edge (pixels)
+- `targets` - For each target:
+  - `status` - `clean`, `bad pixels`, `SNR too low`, `too bright` or `off the detector`
+  - `x`, `y` - Position on the detector (pixels)
+  - `snr` - Signal-to-noise ratio of the target alone, in `bin_minutes`, or `null` if it is too bright
+  - `fill` - Level of its brightest pixel, as a fraction of where it saturates
+  - `light_on_bad_pixels` - Estimated fraction of its light that falls on bad pixels
+  - `precision`, `comparison_star_ids` - As for a single target. Not given for absolute photometry
+  - `blended_stars` - Other stars that put light in its aperture
+
+**2. Picture** (`group_{name}.png`)
+- Where each target falls on the detector, with its bad pixels. Targets far from the detector are not shown
+
 ## Batch Processing Mode
 Creates directory: `fieldplacer_runs/batch_{YYYYMMDD}/`
 

@@ -1,5 +1,6 @@
 import numpy as np
 import matplotlib.pyplot as plt
+from matplotlib import patheffects
 from matplotlib.patches import Circle, Rectangle, Polygon, Patch
 from matplotlib.colors import Normalize
 from astroquery.skyview import SkyView
@@ -509,3 +510,77 @@ def save_precision_map_png(precision_map, config, gaia_id, optimal_x_det, optima
     plt.close()
 
     logger.info(f"Precision map PNG saved to: {png_output_path}")
+
+
+# How each target is shown: its colour and marker, so that the colour is not needed to tell them apart
+TARGET_STYLES = {
+    'clean': ('#2a78d6', 'o'),
+    'SNR too low': ('#2a78d6', 'v'),
+    'bad pixels': ('#d9730d', 's'),
+    'too bright': ('#c22f30', 'D'),
+    'off the detector': ('#6b6a66', 'X'),
+}
+
+
+def create_group_visualization(result, config, bad_pixel_map, output_path):
+    """
+    Create a PNG picture of where each target in a group falls on the detector.
+
+    Args:
+        result: Dictionary returned from group.optimize_group()
+        config: Configuration dictionary
+        bad_pixel_map: 2D boolean array where True = bad pixel
+        output_path: Path to output PNG file
+    """
+    ink, muted = '#1f1f1e', '#6b6a66'
+    width, height = config['detector']['width_pixels'], config['detector']['height_pixels']
+    padding, size = config['detector']['edge_padding_pixels'], max(width, height)
+    # Show targets just off the detector, but not those so far away that the detector would look tiny
+    space = 0.35 * size
+    shown = [star for star in result['targets']
+             if -space <= star['x'] <= width + space and -space <= star['y'] <= height + space]
+    xs, ys = ([0, side, *(star[axis] for star in shown)] for axis, side in (('x', width), ('y', height)))
+    margin = 0.05 * size
+    limits = [(min(values) - margin, max(values) + margin) for values in (xs, ys)]
+
+    shape = np.ptp(limits[0]) / np.ptp(limits[1])
+    fig, ax = plt.subplots(figsize=(8 * min(shape, 1) + 1, 8 / max(shape, 1) + 1))
+    ax.add_patch(Rectangle((0, 0), width, height, facecolor='#f6f5f2', edgecolor=ink, linewidth=1.5))
+    ax.add_patch(Rectangle((padding, padding), width - 2 * padding, height - 2 * padding, fill=False,
+                           edgecolor=muted, linewidth=0.8, linestyle='--'))
+
+    # Single bad pixels would be too small to see, so mark blocks that have any
+    block = max(1, size // 250)
+    y, x = np.nonzero(bad_pixel_map)
+    blocks = np.full((height // block + 1, width // block + 1), np.nan)
+    blocks[y // block, x // block] = 1
+    ax.imshow(blocks, origin='lower', cmap='gray', vmin=0, vmax=2, interpolation='nearest', zorder=2,
+              extent=(0, blocks.shape[1] * block, 0, blocks.shape[0] * block))
+
+    handles = []
+    if len(x):
+        handles.append(ax.scatter([], [], s=20, color='#808080', marker='s', label='bad pixels'))
+    for status, (colour, marker) in TARGET_STYLES.items():
+        stars = [star for star in shown if star['status'] == status]
+        n = sum(star['status'] == status for star in result['targets'])
+        if n:
+            label = {'clean': 'target', 'bad pixels': 'target with bad pixels'}.get(status, f'target, {status}')
+            handles.append(ax.scatter([star['x'] for star in stars], [star['y'] for star in stars], s=75, color=colour,
+                                      marker=marker, edgecolor='white', linewidth=1, zorder=4, label=f'{label} ({n})'))
+    for star in shown:
+        ax.annotate(str(star['gaia_id']), (star['x'], star['y']), (7, 5), textcoords='offset points', fontsize=7,
+                    color=ink, zorder=5, annotation_clip=False,
+                    path_effects=[patheffects.withStroke(linewidth=2.5, foreground='white')])
+
+    ax.set(xlim=limits[0], ylim=limits[1], aspect='equal', xlabel='Detector X (pixels)', ylabel='Detector Y (pixels)')
+    ax.spines[:].set_visible(False)
+    ax.tick_params(colors=muted)
+    title = f"{result['n_clean']} of {result['n_targets']} targets observed cleanly"
+    if result['exposure_time_s'] is not None:
+        title += f", in {result['exposure_time_s']:.3g} s exposures"
+    ax.set_title(f"{title}\nDetector center: RA {result['detector_center_ra']:.5f}°, "
+                 f"Dec {result['detector_center_dec']:.5f}°", loc='left', fontsize=11, color=ink)
+    below = -0.65 / (ax.get_position().height * fig.get_figheight())  # inches, to clear the axis label
+    ax.legend(handles=handles, loc='upper center', bbox_to_anchor=(0.5, below), ncols=3, frameon=False, fontsize=9)
+    fig.savefig(output_path, dpi=150, facecolor='white', bbox_inches='tight')
+    plt.close(fig)

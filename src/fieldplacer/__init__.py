@@ -3,4 +3,4 @@
 Used from the command line: ``fieldplacer --help`` lists the options.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.2.0.dev0"
